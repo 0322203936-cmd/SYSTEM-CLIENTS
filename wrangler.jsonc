@@ -4,11 +4,12 @@
   "compatibility_date": "2026-09-07",
   "compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
   "keep_vars": true,
-  // Base principal en el PostgreSQL del servidor (desde el 24/11/2026): tunel facturacion-pc -> servicio VPC
-  // facturacion-postgres -> Hyperdrive. Para regresar a Neon: comentar este bloque y publicar (wrangler deploy).
-  "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "f1dcd1bae40b46149c432cab2c088d07" }
-  ],
+  // Base principal: Neon otra vez desde el 26/11/2026 (del 24/11 al 26/11 fue el PostgreSQL del servidor; sus datos
+  // se copiaron a Neon antes de publicar). Para volver al servidor: copiar Neon -> base facturacion, descomentar
+  // este bloque (tunel facturacion-pc -> servicio VPC facturacion-postgres -> Hyperdrive) y publicar.
+  // "hyperdrive": [
+  //   { "binding": "HYPERDRIVE", "id": "f1dcd1bae40b46149c432cab2c088d07" }
+  // ],
   "assets": {
     "directory": "./dist/facturacion-clientes",
     "binding": "ASSETS"
