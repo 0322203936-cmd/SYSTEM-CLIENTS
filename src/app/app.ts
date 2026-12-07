@@ -237,6 +237,33 @@ interface Agent {
   createdAt?: string;
 }
 
+interface ReportWeek {
+  key: string;
+  start: string;
+  end: string;
+}
+
+interface ReportClientRow {
+  client: string;
+  company: 'pacifica' | 'centro';
+  amounts: Record<string, number>;
+  total: number;
+}
+
+interface ReportAgentGroup {
+  agent: string;
+  rows: ReportClientRow[];
+  totals: Record<string, number>;
+  total: number;
+}
+
+interface ReportCompanyGroup {
+  company: 'pacifica' | 'centro';
+  agentGroups: ReportAgentGroup[];
+  totals: Record<string, number>;
+  total: number;
+}
+
 interface InvoiceGridColumn {
   key: InvoiceSortKey | 'balance' | 'devolucion';
   label: string;
@@ -626,11 +653,15 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   editingCheck = signal<CheckRecord | null>(null);
   editCheckForm = signal<{ date: string; series: string; allocations: { invoiceId: number | string; folio: string; poNumber: string; amount: number }[] }>({ date: '', series: '', allocations: [] });
   checkDate = signal(new Date().toISOString().slice(0, 10));
-  checkSeries = signal('');
+  checkSeries = signal(`PF-${new Date().getFullYear()}-000001`);
+  checkSeriesMode = signal<'auto' | 'manual'>('auto');
   checkClient = signal('');
   checkTotal = signal('');
   selectedCheckInvoiceIds = signal<(number | string)[]>([]);
   checkInvoiceAmounts = signal<Record<string, number>>({});
+  private checksRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private checksMutationInProgress = false;
+  private checksReadVersion = 0;
   // Envío de factura + recibimiento por correo
   emailDialogOpen = signal(false);
   emailInvoice = signal<Invoice | null>(null);
@@ -1475,19 +1506,91 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     return { credits: rows.length, amount: rows.reduce((sum, row) => sum + Number(row.credit.amount || 0), 0), invoices: new Set(rows.flatMap(row => row.invoices.map(item => item.invoice.id))).size };
   });
   creditReportCustomers = computed(() => Array.from(new Set(this.invoices().filter(invoice => (invoice.credits || []).length).map(invoice => this.customerDisplayName(invoice.client)))).sort((a, b) => a.localeCompare(b)));
+  reportWeeks = computed<ReportWeek[]>(() => {
+    const weeks = new Map<string, ReportWeek>();
+    for (const invoice of this.invoices()) {
+      const info = this.reportWeekInfo(invoice.issued);
+      if (info && !weeks.has(info.key)) weeks.set(info.key, info);
+    }
+    const latest = [...weeks.values()].sort((a, b) => b.start.localeCompare(a.start)).slice(0, 10);
+    return latest.sort((a, b) => a.start.localeCompare(b.start));
+  });
+  reportClientRows = computed<ReportClientRow[]>(() => {
+    const weeks = this.reportWeeks();
+    const allowed = new Set(weeks.map(week => week.key));
+    const rows = new Map<string, ReportClientRow>();
+    for (const invoice of this.invoices()) {
+      const client = this.customerDisplayName(invoice.client);
+      const info = this.reportWeekInfo(invoice.issued);
+      if (!client || !info || !allowed.has(info.key)) continue;
+      const company = this.invoiceIssuerKey(invoice);
+      const rowKey = `${company}|${client}`;
+      const row = rows.get(rowKey) || { client, company, amounts: {}, total: 0 };
+      const amount = this.isWalmexInvoice(invoice)
+        ? this.walmexPesosToDollars(Number(invoice.amount || 0))
+        : Number(invoice.amount || 0);
+      row.amounts[info.key] = Number(((row.amounts[info.key] || 0) + amount).toFixed(2));
+      row.total = Number((row.total + amount).toFixed(2));
+      rows.set(rowKey, row);
+    }
+    return [...rows.values()].sort((a, b) => a.client.localeCompare(b.client));
+  });
+  reportWeekTotals = computed(() => {
+    const totals: Record<string, number> = {};
+    for (const row of this.reportClientRows()) {
+      for (const [key, amount] of Object.entries(row.amounts)) totals[key] = Number(((totals[key] || 0) + amount).toFixed(2));
+    }
+    return totals;
+  });
+  reportGrandTotal = computed(() => this.reportClientRows().reduce((sum, row) => sum + row.total, 0));
+  reportAgentGroups = computed<ReportAgentGroup[]>(() => {
+    const groups = new Map<string, ReportAgentGroup>();
+    for (const row of this.reportClientRows()) {
+      const assignedAgent = this.agentForCustomerName(row.client)?.name;
+      const agent = assignedAgent || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
+      const group = groups.get(agent) || { agent, rows: [], totals: {}, total: 0 };
+      group.rows.push(row);
+      group.total = Number((group.total + row.total).toFixed(2));
+      for (const [key, amount] of Object.entries(row.amounts)) group.totals[key] = Number(((group.totals[key] || 0) + amount).toFixed(2));
+      groups.set(agent, group);
+    }
+    return [...groups.values()].sort((a, b) => a.agent.localeCompare(b.agent));
+  });
+  reportCompanyGroups = computed<ReportCompanyGroup[]>(() => {
+    const companies = new Map<'pacifica' | 'centro', ReportCompanyGroup>();
+    for (const row of this.reportClientRows()) {
+      const company = companies.get(row.company) || { company: row.company, agentGroups: [], totals: {}, total: 0 };
+      const assignedAgent = this.agentForCustomerName(row.client)?.name;
+      const agent = assignedAgent || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
+      let agentGroup = company.agentGroups.find(group => group.agent === agent);
+      if (!agentGroup) {
+        agentGroup = { agent, rows: [], totals: {}, total: 0 };
+        company.agentGroups.push(agentGroup);
+      }
+      agentGroup.rows.push(row);
+      agentGroup.total = Number((agentGroup.total + row.total).toFixed(2));
+      company.total = Number((company.total + row.total).toFixed(2));
+      for (const [key, amount] of Object.entries(row.amounts)) {
+        agentGroup.totals[key] = Number(((agentGroup.totals[key] || 0) + amount).toFixed(2));
+        company.totals[key] = Number(((company.totals[key] || 0) + amount).toFixed(2));
+      }
+      companies.set(row.company, company);
+    }
+    return [...companies.values()].sort((a, b) => (a.company === 'centro' ? 0 : 1) - (b.company === 'centro' ? 0 : 1));
+  });
   checkInvoices = computed(() => {
     const queryTerms = this.normalizeInvoiceSearch(this.search()).split(' ').filter(Boolean);
     return this.invoices()
     .filter(invoice => {
       const searchable = this.normalizeInvoiceSearch(`${invoice.folio} ${invoice.poNumber || ''} ${invoice.guideNumber || ''} ${invoice.client} ${invoice.concept} ${invoice.searchText || ''} ${invoice.amount}`);
       return this.checkClient() && this.checkCustomerMatches(invoice.client, this.checkClient())
-        && this.invoiceBalance(invoice) > 0
+        && (this.invoiceBalance(invoice) > 0 || this.isCheckCreditReference(invoice))
         && (!queryTerms.length || queryTerms.every(term => searchable.includes(term)));
     })
     .sort((a, b) => String(a.due || a.issued).localeCompare(String(b.due || b.issued)));
   });
   checkCustomerOptions = computed(() => Array.from(new Set(this.invoices()
-    .filter(invoice => this.invoiceBalance(invoice) > 0)
+    .filter(invoice => this.invoiceBalance(invoice) > 0 || this.isCheckCreditReference(invoice))
     .map(invoice => this.customerDisplayName(invoice.client))
     .filter(Boolean))).sort((a, b) => a.localeCompare(b)));
   checkSelectedBalance = computed(() => {
@@ -1502,11 +1605,25 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       .reduce((sum, invoice) => sum + this.invoiceBalance(invoice), 0);
   });
   /** Las seleccionadas quedan pagadas por completo: lo que sobre del cheque se guarda como saldo a favor. */
-  checkSelectedFullyCovered = computed(() => this.checkSelectedAvailable() > 0.01
-    && this.checkSelectedBalance() + 0.01 >= this.checkSelectedAvailable());
+  checkSelectedFullyCovered = computed(() => {
+    const hasCreditReference = this.selectedCheckInvoiceIds().some(id => {
+      const invoice = this.checkInvoices().find(item => String(item.id) === String(id));
+      return Boolean(invoice && this.isCheckCreditReference(invoice));
+    });
+    return hasCreditReference
+      ? this.checkSelectedBalance() + 0.01 >= Number(this.checkTotal() || 0)
+      : this.checkSelectedAvailable() > 0.01 && this.checkSelectedBalance() + 0.01 >= this.checkSelectedAvailable();
+  });
   checkUnallocated = computed(() => Math.max(0, Number(this.checkTotal() || 0) - this.checkSelectedBalance()));
   checkOverAllocated = computed(() => Math.max(0, Number((this.checkSelectedBalance() - Number(this.checkTotal() || 0)).toFixed(2))));
   checkRequiredFieldsComplete = computed(() => Boolean(this.checkSeries().trim() && this.checkClient() && Number(this.checkTotal()) > 0));
+
+  isCheckCreditReference(invoice: Invoice): boolean {
+    if (invoice.status !== 'Pagada' || this.invoiceDisplayBalance(invoice) >= 0) return false;
+    const customerInvoices = this.invoices().filter(item => this.checkCustomerMatches(item.client, invoice.client) && item.status === 'Pagada' && this.invoiceDisplayBalance(item) < 0);
+    const latest = [...customerInvoices].sort((a, b) => String(b.issued || '').localeCompare(String(a.issued || '')))[0];
+    return String(latest?.id) === String(invoice.id);
+  }
 
   filteredReconciliationRows = computed(() => {
     const query = this.search().trim().toLowerCase();
@@ -2067,6 +2184,11 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       this.language();
       requestAnimationFrame(() => this.updateDashboardChart());
     });
+    effect(() => {
+      const checksOpen = this.reconciliationView() && this.taskCenterTab() === 'checks' && this.user()?.role === 'admin';
+      if (checksOpen) this.startChecksAutoRefresh();
+      else this.stopChecksAutoRefresh();
+    });
     document.documentElement.lang = this.language();
     document.title = `${this.t('brand')} | ${this.t('portal')}`;
     const token = sessionStorage.getItem('fc-token');
@@ -2086,6 +2208,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.stopChecksAutoRefresh();
     this.destroyDashboardChart();
   }
 
@@ -2258,6 +2381,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     this.accountView.set(false);
     this.preferencesView.set(false);
         this.activeTab.set('invoices');
+    this.loadInvoices(undefined, false);
     const url = new URL(window.location.href);
     url.searchParams.delete('view');
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
@@ -2279,6 +2403,23 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     const source = String(value || '');
     if (this.customerAliasKey(source) === 'we-got-flowers') return 'We Got Flowers';
     return source.toLocaleLowerCase().replace(/(^|[\s/-])([a-záéíóúñ])/g, (_, separator, letter) => `${separator}${letter.toLocaleUpperCase()}`);
+  }
+
+  private reportWeekInfo(value: string): ReportWeek | null {
+    const match = String(value || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    if (Number.isNaN(date.valueOf())) return null;
+    const weekday = (date.getUTCDay() + 6) % 7;
+    const monday = new Date(date);
+    monday.setUTCDate(date.getUTCDate() - weekday);
+    const thursday = new Date(monday);
+    thursday.setUTCDate(monday.getUTCDate() + 3);
+    const isoYear = thursday.getUTCFullYear();
+    const firstThursday = new Date(Date.UTC(isoYear, 0, 4));
+    const week = 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / 604800000);
+    const iso = (dateValue: Date) => dateValue.toISOString().slice(0, 10);
+    return { key: `${String(isoYear).slice(-2)}${String(week).padStart(2, '0')}`, start: iso(monday), end: iso(new Date(monday.getTime() + 6 * 86400000)) };
   }
 
   statusLabel(invoice: Invoice) {
@@ -5213,6 +5354,28 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     }));
   }
 
+  editCheckInvoiceOptions(allocation: { invoiceId: number | string }): Invoice[] {
+    const check = this.editingCheck();
+    if (!check) return [];
+    const currentIds = new Set(this.editCheckForm().allocations.map(item => String(item.invoiceId)));
+    return this.invoices()
+      .filter(invoice => this.checkCustomerMatches(invoice.client, check.client)
+        && (this.invoiceBalance(invoice) > 0 || currentIds.has(String(invoice.id))))
+      .filter(invoice => String(invoice.id) === String(allocation.invoiceId) || !this.editCheckForm().allocations.some(item => String(item.invoiceId) === String(invoice.id)))
+      .sort((a, b) => String(a.issued || '').localeCompare(String(b.issued || '')));
+  }
+
+  changeEditAllocationInvoice(oldInvoiceId: number | string, newInvoiceId: number | string) {
+    const invoice = this.editCheckInvoiceOptions({ invoiceId: oldInvoiceId }).find(item => String(item.id) === String(newInvoiceId));
+    if (!invoice) return;
+    this.editCheckForm.update(form => ({
+      ...form,
+      allocations: form.allocations.map(item => String(item.invoiceId) === String(oldInvoiceId)
+        ? { ...item, invoiceId: invoice.id, folio: invoice.folio, poNumber: invoice.poNumber || '' }
+        : item)
+    }));
+  }
+
   removeEditAllocation(invoiceId: number | string) {
     const alloc = this.editCheckForm().allocations.find(a => a.invoiceId === invoiceId);
     const folio = alloc?.folio || invoiceId;
@@ -5233,18 +5396,22 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       return;
     }
     this.loading.set(true);
-    this.http.patch<{ message: string; check: CheckRecord }>(`/api/checks/${check.id}`, {
+    this.checksMutationInProgress = true;
+    this.checksReadVersion++;
+    this.http.patch<{ message: string; check: CheckRecord; invoices?: Invoice[] }>(`/api/checks/${check.id}`, {
       date: form.date, series: form.series, allocations
     }, this.authOptions()).subscribe({
       next: response => {
         this.checks.update(items => items.map(c => c.id === check.id ? response.check : c));
+        this.mergeUpdatedInvoices(response.invoices);
         this.notify(response.message);
         this.showCheckEditor.set(false);
         this.editingCheck.set(null);
-        this.loadInvoices();
+        this.checksMutationInProgress = false;
+        setTimeout(() => { this.loadChecks(); this.loadInvoices(undefined, false); }, 500);
         this.loading.set(false);
       },
-      error: error => { this.notify(this.errorMessage(error)); this.loading.set(false); }
+      error: error => { this.checksMutationInProgress = false; this.notify(this.errorMessage(error)); this.loading.set(false); }
     });
   }
 
@@ -5254,14 +5421,18 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       : `Delete check ${check.series}? The balance applied to invoices will be restored.`;
     if (!confirm(confirmMsg)) return;
     this.loading.set(true);
-    this.http.delete<{ message: string }>(`/api/checks/${check.id}`, this.authOptions()).subscribe({
+    this.checksMutationInProgress = true;
+    this.checksReadVersion++;
+    this.http.delete<{ message: string; invoices?: Invoice[] }>(`/api/checks/${check.id}`, this.authOptions()).subscribe({
       next: response => {
         this.checks.update(items => items.filter(c => c.id !== check.id));
+        this.mergeUpdatedInvoices(response.invoices);
         this.notify(response.message);
-        this.loadInvoices();
+        this.checksMutationInProgress = false;
+        setTimeout(() => { this.loadChecks(); this.loadInvoices(undefined, false); }, 500);
         this.loading.set(false);
       },
-      error: error => { this.notify(this.errorMessage(error)); this.loading.set(false); }
+      error: error => { this.checksMutationInProgress = false; this.notify(this.errorMessage(error)); this.loading.set(false); }
     });
   }
 
@@ -5453,11 +5624,27 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
 
   onCheckSeries(value: string) {
     this.checkSeries.set(value);
+    this.checkSeriesMode.set('manual');
     if (!value.trim()) {
       this.checkClient.set('');
       this.selectedCheckInvoiceIds.set([]);
       this.checkInvoiceAmounts.set({});
     }
+  }
+
+  onCheckDate(value: string) {
+    this.checkDate.set(value);
+    if (this.checkSeriesMode() === 'auto') this.checkSeries.set(this.automaticCheckSeriesPreview(value));
+  }
+
+  private automaticCheckSeriesPreview(date = this.checkDate()): string {
+    const year = String(date || '').slice(0, 4) || String(new Date().getFullYear());
+    const prefix = `PF-${year}-`;
+    const highest = this.checks().reduce((max, check) => {
+      const match = String(check.series || '').trim().match(new RegExp(`^PF-${year}-(\\d{6})$`, 'i'));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    return `${prefix}${String(highest + 1).padStart(6, '0')}`;
   }
 
   focusNextCheckField(event: KeyboardEvent, next: HTMLElement) {
@@ -5479,11 +5666,23 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     }
     const invoice = this.checkInvoices().find(inv => inv.id === invoiceId);
     if (!invoice) return;
+    if (this.isCheckCreditReference(invoice)) {
+      this.selectedCheckInvoiceIds.set([]);
+      this.checkInvoiceAmounts.set({});
+    } else if (this.selectedCheckInvoiceIds().some(id => {
+      const selected = this.checkInvoices().find(item => String(item.id) === String(id));
+      return Boolean(selected && this.isCheckCreditReference(selected));
+    })) {
+      this.selectedCheckInvoiceIds.set([]);
+      this.checkInvoiceAmounts.set({});
+    }
     const balance = this.invoiceBalance(invoice);
     const total = Number(this.checkTotal() || 0);
     // Si aún no hay total de cheque capturado, sugiere el saldo completo; si ya hay total,
     // sugiere solo lo que falte por repartir (puede ser $0 si el cheque ya quedó cubierto).
-    const suggested = total > 0
+    const suggested = this.isCheckCreditReference(invoice)
+      ? Number(Math.max(0, total).toFixed(2))
+      : total > 0
       ? Number(Math.max(0, Math.min(balance, total - this.checkSelectedBalance())).toFixed(2))
       : Number(balance.toFixed(2));
     this.selectedCheckInvoiceIds.update(ids => [...ids, invoiceId]);
@@ -5496,7 +5695,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     const balance = this.invoiceBalance(invoice);
     let amount = Number(rawValue);
     if (!Number.isFinite(amount) || amount < 0) amount = 0;
-    if (amount > balance) amount = balance;
+    if (!this.isCheckCreditReference(invoice) && amount > balance) amount = balance;
     amount = Number(amount.toFixed(2));
     this.checkInvoiceAmounts.update(map => ({ ...map, [String(invoiceId)]: amount }));
     const isSelected = this.selectedCheckInvoiceIds().includes(invoiceId);
@@ -5526,20 +5725,25 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       .map(id => ({ invoiceId: id, amount: Number(amounts[id]) || 0 }))
       .filter(a => a.amount > 0);
     this.loading.set(true);
-    this.http.post<{ message: string; check: CheckRecord }>('/api/checks', {
-      date: this.checkDate(), series: this.checkSeries(), client: this.checkClient(), total: Number(this.checkTotal()), invoiceIds: this.selectedCheckInvoiceIds(), allocations
+    this.checksMutationInProgress = true;
+    this.checksReadVersion++;
+    this.http.post<{ message: string; check: CheckRecord; invoices?: Invoice[] }>('/api/checks', {
+      date: this.checkDate(), series: this.checkSeriesMode() === 'auto' ? '' : this.checkSeries(), automaticSeries: this.checkSeriesMode() === 'auto', client: this.checkClient(), total: Number(this.checkTotal()), invoiceIds: this.selectedCheckInvoiceIds(), allocations
     }, this.authOptions()).subscribe({
       next: response => {
         this.checks.update(items => [response.check, ...items]);
+        this.mergeUpdatedInvoices(response.invoices);
         this.notify(response.message);
-        this.checkSeries.set('');
+        this.checkSeriesMode.set('auto');
+        this.checkSeries.set(this.automaticCheckSeriesPreview(this.checkDate()));
         this.checkTotal.set('');
         this.selectedCheckInvoiceIds.set([]);
         this.checkInvoiceAmounts.set({});
-        this.loadInvoices();
+        this.checksMutationInProgress = false;
+        setTimeout(() => { this.loadChecks(); this.loadInvoices(undefined, false); }, 500);
         this.loading.set(false);
       },
-      error: error => { this.notify(this.errorMessage(error)); this.loading.set(false); }
+      error: error => { this.checksMutationInProgress = false; this.notify(this.errorMessage(error)); this.loading.set(false); }
     });
   }
 
@@ -5847,8 +6051,8 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     this.invoiceRangeInitialized = true;
   }
 
-  private loadInvoices(onLoaded?: () => void) {
-    this.loading.set(true);
+  private loadInvoices(onLoaded?: () => void, showLoading = true) {
+    if (showLoading) this.loading.set(true);
     const pageSize = 100;
     const loadPage = (page: number, accumulated: Invoice[]) => {
       this.http.get<Invoice[] | { items: Invoice[]; total: number }>(`/api/invoices?page=${page}&pageSize=${pageSize}`, this.authOptions()).subscribe({
@@ -5862,18 +6066,24 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
           }
           this.invoices.set(invoices);
           this.initInvoiceDateRange(invoices);
-          this.loading.set(false);
+          if (showLoading) this.loading.set(false);
           onLoaded?.();
           this.loadWalmexInvoices();
         },
         error: error => {
-          this.loading.set(false);
+          if (showLoading) this.loading.set(false);
           if (error.status === 401) this.clearSession();
           else this.notify(this.errorMessage(error));
         }
       });
     };
     loadPage(1, []);
+  }
+
+  private mergeUpdatedInvoices(updated: Invoice[] | undefined) {
+    if (!Array.isArray(updated) || !updated.length) return;
+    const byId = new Map(updated.map(invoice => [String(invoice.id), invoice]));
+    this.invoices.update(current => current.map(invoice => byId.get(String(invoice.id)) || invoice));
   }
 
   private loadWalmexInvoices() {
@@ -6420,10 +6630,28 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   private loadChecks() {
+    if (this.checksMutationInProgress) return;
+    const readVersion = ++this.checksReadVersion;
     this.http.get<CheckRecord[]>('/api/checks', this.authOptions()).subscribe({
-      next: checks => this.checks.set(checks),
+      next: checks => {
+        if (readVersion !== this.checksReadVersion || this.checksMutationInProgress) return;
+        this.checks.set(checks);
+        if (this.checkSeriesMode() === 'auto') this.checkSeries.set(this.automaticCheckSeriesPreview());
+      },
       error: error => this.notify(this.errorMessage(error))
     });
+  }
+
+  private startChecksAutoRefresh() {
+    if (this.checksRefreshTimer) return;
+    this.loadChecks();
+    this.checksRefreshTimer = setInterval(() => this.loadChecks(), 2500);
+  }
+
+  private stopChecksAutoRefresh() {
+    if (!this.checksRefreshTimer) return;
+    clearInterval(this.checksRefreshTimer);
+    this.checksRefreshTimer = null;
   }
 
   async loadReconciliation() {
