@@ -112,6 +112,7 @@ function reconciliationDuplicateKey(client, folio) {
 
 function checkCustomersMatch(invoiceCustomer, selectedCustomer) {
   const aliases = new Map([
+    ['gringo-south', 'gringo-south'], ['gringo-ventures-dba-dos-gringos', 'gringo-south'],
     ['we-got-flower', 'we-got-flowers'], ['we-got-flowers', 'we-got-flowers'],
     ['trader-joe-s', 'trader-joes'], ['trader-joes', 'trader-joes'],
     ['wfs-spokane', 'washington-floral-service-inc-spokane'],
@@ -136,6 +137,14 @@ function invoiceBalance(invoice) {
   return invoice.status === 'Pagada' ? 0 : Math.max(0, Number(invoice.balance ?? (Number(invoice.amount || 0) - Number(invoice.creditAmount || 0))));
 }
 
+function isCheckCreditReference(invoice, allInvoices) {
+  if (invoice?.status !== 'Pagada' || Number(invoice?.customerCreditBalance || 0) <= 0) return false;
+  const candidates = allInvoices.filter(item => checkCustomersMatch(item.client, invoice.client)
+    && item.status === 'Pagada' && Number(item.customerCreditBalance || 0) > 0)
+    .sort((left, right) => String(right.issued || right.date || '').localeCompare(String(left.issued || left.date || '')));
+  return String(candidates[0]?.id) === String(invoice.id);
+}
+
 function reverseCheckAllocations(invoices, check) {
   const allocations = [
     ...(check.allocations || []),
@@ -145,8 +154,16 @@ function reverseCheckAllocations(invoices, check) {
     const invoice = invoices.find(item => String(item.id) === String(allocation.invoiceId));
     const amount = Number(allocation.amount) || 0;
     if (!invoice || amount <= 0) continue;
-    invoice.checkAmount = Math.max(0, Number(invoice.checkAmount || 0) - amount);
-    invoice.balance = Number((invoiceBalance(invoice) + amount).toFixed(2));
+    const previousCheckAmount = Number(invoice.checkAmount || 0);
+    invoice.checkAmount = Math.max(0, previousCheckAmount - amount);
+    // Rebuild the balance from the invoice total and the checks that remain.
+    // Some older records kept the gross balance while storing checkAmount
+    // separately; adding the deleted amount blindly would duplicate it.
+    const baseBalance = Number(invoice.amount) - Number(invoice.creditAmount || 0);
+    const restoredBalance = Number.isFinite(baseBalance)
+      ? Math.max(0, baseBalance - invoice.checkAmount)
+      : invoiceBalance(invoice) + amount;
+    invoice.balance = Number(restoredBalance.toFixed(2));
     if (invoice.balance > 0.01 && invoice.status === 'Pagada') invoice.status = 'Pendiente';
   }
 }
@@ -304,7 +321,21 @@ async function saveRecords(sql, collectionName, records) {
   );
 }
 
-async function saveCheckWithInvoicesAtomically(sql, invoices, check, checkPosition = null) {
+async function saveInvoicesAndRemoveCheckAtomically(sql, invoices, checkId) {
+  const payload = invoices.map((item, index) => ({ key: String(item.id), position: index, record: item }));
+  await sql.transaction(tx => [
+    tx`
+      INSERT INTO app_records(collection, record_key, position, record)
+      SELECT 'invoices', item->>'key', NULLIF(item->>'position', '')::integer, item->'record'
+      FROM jsonb_array_elements(${JSON.stringify(payload)}::jsonb) AS item
+      ON CONFLICT(collection, record_key)
+      DO UPDATE SET position = COALESCE(EXCLUDED.position, app_records.position), record = EXCLUDED.record, updated_at = now()
+    `,
+    tx`DELETE FROM app_records WHERE collection = 'checks' AND record_key = ${String(checkId)}`,
+  ]);
+}
+
+async function saveCheckWithInvoicesAtomically(sql, invoices, check, checkPosition = null, automaticSeriesYear = null) {
   // Walmex invoices are projected from its separate source database and must
   // never be copied into the portal's invoices collection.
   const invoicePayload = invoices.filter(item => !isWalmexInvoice(item)).map(item => ({
@@ -319,21 +350,43 @@ async function saveCheckWithInvoicesAtomically(sql, invoices, check, checkPositi
   // a large check from exhausting Cloudflare's per-invocation subrequest
   // limit and guarantees that invoices and their check are committed
   // together or not at all.
-  await sql.transaction(tx => [
-    tx`
+  const result = await sql.transaction(tx => {
+    const queries = [tx`
       INSERT INTO app_records(collection, record_key, position, record)
       SELECT 'invoices', item->>'key', NULLIF(item->>'position', '')::integer, item->'record'
       FROM jsonb_array_elements(${invoiceJson}::jsonb) AS item
       ON CONFLICT(collection, record_key)
       DO UPDATE SET position = COALESCE(EXCLUDED.position, app_records.position), record = EXCLUDED.record, updated_at = now()
-    `,
-    tx`
+    `];
+    if (automaticSeriesYear) {
+      queries.push(tx`
+      WITH sequence AS (
+        INSERT INTO app_records(collection, record_key, position, record)
+        VALUES ('check_sequences', ${String(automaticSeriesYear)}, 0, '{"last": 1}'::jsonb)
+        ON CONFLICT(collection, record_key)
+        DO UPDATE SET record = jsonb_build_object('last', COALESCE((app_records.record->>'last')::integer, 0) + 1), updated_at = now()
+        RETURNING (record->>'last')::integer AS number
+      )
+      INSERT INTO app_records(collection, record_key, position, record)
+      SELECT 'checks', ${String(check.id)}, ${checkPosition},
+        jsonb_set(${checkJson}::jsonb, '{series}', to_jsonb('PF-' || ${String(automaticSeriesYear)} || '-' || lpad(sequence.number::text, 6, '0')))
+      FROM sequence
+      ON CONFLICT(collection, record_key)
+      DO UPDATE SET position = COALESCE(EXCLUDED.position, app_records.position), record = EXCLUDED.record, updated_at = now()
+      RETURNING record
+      `);
+    } else {
+      queries.push(tx`
       INSERT INTO app_records(collection, record_key, position, record)
       VALUES ('checks', ${String(check.id)}, ${checkPosition}, ${checkJson}::jsonb)
       ON CONFLICT(collection, record_key)
       DO UPDATE SET position = COALESCE(EXCLUDED.position, app_records.position), record = EXCLUDED.record, updated_at = now()
-    `,
-  ]);
+      RETURNING record
+      `);
+    }
+    return queries;
+  });
+  return result[result.length - 1]?.[0]?.record || check;
 }
 
 async function removeRecord(sql, collectionName, recordKey) {
@@ -1027,27 +1080,32 @@ async function handleDirectApi(request, env) {
     const body = await request.json();
     const date = String(body?.date || '').trim();
     const series = String(body?.series || '').trim();
+    const automaticSeries = body?.automaticSeries === true;
+    const automaticSeriesYear = date.slice(0, 4);
     const selectedClient = String(body?.client || '').trim();
     const total = Number(body?.total);
     const invoiceIds = [...new Set((Array.isArray(body?.invoiceIds) ? body.invoiceIds : []).map(normalizeInvoiceId).filter(id => id !== null))];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ message: 'La fecha del cheque no es válida.' }, 400);
-    if (!series) return json({ message: 'Captura la serie o número del cheque.' }, 400);
+    if (!series && !automaticSeries) return json({ message: 'Captura la serie o número del cheque.' }, 400);
     if (!selectedClient) return json({ message: 'Selecciona un cliente.' }, 400);
     if (!Number.isFinite(total) || total <= 0) return json({ message: 'El total del cheque debe ser mayor que cero.' }, 400);
     if (!invoiceIds.length) return json({ message: 'Selecciona al menos una factura.' }, 400);
     const [checks, invoices] = await Promise.all([collection(sql, 'checks'), collection(sql, 'invoices')]);
     const needsWalmex = clientKey(selectedClient) === 'walmex' || invoiceIds.some(id => String(id).toLowerCase().startsWith('walmex-'));
     const walmex = needsWalmex ? await loadWalmexInvoices(env.WALMEX_DATABASE_URL, checks) : [];
-    const allInvoices = [...invoices, ...walmex];
-    if (checks.some(check => checkCustomersMatch(check.client, selectedClient) && normalizeReference(check.series) === normalizeReference(series))) return json({ message: `El cheque ${series} ya está registrado para este cliente.` }, 409);
+    const allInvoices = attachCheckCustomerCreditHistory([...invoices, ...walmex], checks);
     const selected = invoiceIds.map(id => allInvoices.find(invoice => invoiceIdMatches(invoice.id, id)));
+    const creditReference = selected.length === 1 && isCheckCreditReference(selected[0], allInvoices);
+    if (!automaticSeries && checks.some(check => checkCustomersMatch(check.client, selectedClient) && normalizeReference(check.series) === normalizeReference(series))) return json({ message: `El cheque ${series} ya está registrado para este cliente.` }, 409);
     if (selected.some(invoice => !invoice)) return json({ message: 'Una de las facturas seleccionadas ya no existe.' }, 400);
     if (selected.some(invoice => !checkCustomersMatch(invoice.client, selectedClient))) return json({ message: 'Todas las facturas deben pertenecer al cliente seleccionado.' }, 400);
     const ordered = [...selected].sort((left, right) => String(left.due || left.issued || '').localeCompare(String(right.due || right.issued || '')));
     const available = ordered.reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
     const raw = Array.isArray(body?.allocations) ? body.allocations.map(item => ({ invoiceId: normalizeInvoiceId(item?.invoiceId), amount: Number(item?.amount) })).filter(item => item.invoiceId !== null && Number.isFinite(item.amount) && item.amount > 0) : [];
     let allocations = [];
-    if (raw.length) {
+    if (creditReference) {
+      allocations = [];
+    } else if (raw.length) {
       if (raw.some(item => !invoiceIds.includes(item.invoiceId))) return json({ message: 'El reparto incluye una factura que no está seleccionada.' }, 400);
       const allocated = raw.reduce((sum, item) => sum + item.amount, 0);
       const overpayment = total - allocated;
@@ -1074,22 +1132,27 @@ async function handleDirectApi(request, env) {
     }
     const allocatedTotal = allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0);
     const excess = Number(Math.max(0, total - allocatedTotal).toFixed(2));
-    if (excess > 0.01 && !allocations.length) return json({ message: 'Selecciona una factura para relacionar el saldo a favor del cliente.' }, 400);
-    const sourceAllocation = allocations[allocations.length - 1];
+    if (excess > 0.01 && !allocations.length && !creditReference) return json({ message: 'Selecciona una factura para relacionar el saldo a favor del cliente.' }, 400);
+    const sourceAllocation = allocations[allocations.length - 1] || (creditReference ? { invoiceId: selected[0].id, folio: selected[0].folio } : null);
     const check = {
       id: Date.now(), date, series, client: selectedClient, clientKey: clientKey(selectedClient),
       total: Number(total.toFixed(2)), allocations, createdAt: new Date().toISOString(),
       ...(excess > 0.01 ? { customerCredit: { amount: excess, sourceInvoiceId: sourceAllocation.invoiceId, sourceFolio: sourceAllocation.folio, applications: [] } } : {}),
     };
     const creditInvoices = excess > 0.01 ? applyCustomerCreditToInvoices(allInvoices, check, checkCustomersMatch) : [];
-    const affectedIds = new Set([...allocations.map(item => String(item.invoiceId)), ...creditInvoices.map(item => String(item.id))]);
+    const affectedIds = new Set([
+      ...allocations.map(item => String(item.invoiceId)),
+      ...creditInvoices.map(item => String(item.id)),
+      ...(check.customerCredit?.sourceInvoiceId !== undefined ? [String(check.customerCredit.sourceInvoiceId)] : []),
+    ]);
     const affected = allInvoices.filter(invoice => affectedIds.has(String(invoice.id)));
-    await saveCheckWithInvoicesAtomically(sql, affected, check, checks.length);
+    const savedCheck = await saveCheckWithInvoicesAtomically(sql, affected, check, checks.length, automaticSeries ? automaticSeriesYear : null);
+    check.series = savedCheck.series;
     const remainingCredit = checkCustomerCreditRemaining(check);
     const message = remainingCredit > 0.01
-      ? `Cheque ${series} registrado. El excedente quedó como saldo a favor del cliente.`
-      : `Cheque ${series} registrado y el excedente se aplicó a facturas posteriores.`;
-    return json({ message, check }, 201);
+      ? `Cheque ${check.series} registrado. El excedente quedó como saldo a favor del cliente.`
+      : `Cheque ${check.series} registrado y el excedente se aplicó a facturas posteriores.`;
+    return json({ message, check, invoices: attachCheckCustomerCreditHistory(affected, [...checks, check]) }, 201);
   }
 
   if ((path === '/api/reconciliation/upload' || path === '/api/reconciliation/credits/upload') && request.method === 'POST') {
@@ -1181,14 +1244,12 @@ async function handleDirectApi(request, env) {
     const changedIds = new Set([
       ...(row.record.allocations || []).map(item => String(item.invoiceId)),
       ...(row.record.customerCredit?.applications || []).map(item => String(item.invoiceId)),
+      ...(row.record.customerCredit?.sourceInvoiceId !== undefined ? [String(row.record.customerCredit.sourceInvoiceId)] : []),
     ]);
-    for (const invoice of invoices.filter(item => changedIds.has(String(item.id)))) {
-      if (!invoice) continue;
-      const invoiceRow = await recordByKey(sql, 'invoices', invoice.id);
-      await saveRecord(sql, 'invoices', invoice.id, invoice, invoiceRow?.position ?? null);
-    }
-    await removeRecord(sql, 'checks', checkMatch[1]);
-    return json({ message: `Cheque ${row.record.series} eliminado y saldo restaurado.` });
+    const changedInvoices = invoices.filter(item => changedIds.has(String(item.id)));
+    await saveInvoicesAndRemoveCheckAtomically(sql, changedInvoices, checkMatch[1]);
+    const remainingChecks = checks.filter(check => String(check.id) !== String(row.record.id));
+    return json({ message: `Cheque ${row.record.series} eliminado y saldo restaurado.`, invoices: attachCheckCustomerCreditHistory(changedInvoices, remainingChecks) });
   }
 
   if (checkMatch && request.method === 'PATCH') {
@@ -1202,6 +1263,7 @@ async function handleDirectApi(request, env) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ message: 'La fecha del cheque no es válida.' }, 400);
     if (!series) return json({ message: 'Captura la serie o número del cheque.' }, 400);
     const allocations = (Array.isArray(body?.allocations) ? body.allocations : row.record.allocations || []).map(item => ({ invoiceId: normalizeInvoiceId(item.invoiceId), amount: Number(item.amount) })).filter(item => item.invoiceId !== null && Number.isFinite(item.amount) && item.amount > 0);
+    if (new Set(allocations.map(item => String(item.invoiceId))).size !== allocations.length) return json({ message: 'No puedes aplicar dos veces el mismo invoice en este cheque.' }, 400);
     const needsWalmex = [...(row.record.allocations || []), ...(row.record.customerCredit?.applications || [])].some(allocation => String(allocation.invoiceId || '').toLowerCase().startsWith('walmex-'))
       || String(row.record.customerCredit?.sourceInvoiceId || '').toLowerCase().startsWith('walmex-')
       || allocations.some(allocation => String(allocation.invoiceId || '').toLowerCase().startsWith('walmex-'));
@@ -1210,6 +1272,10 @@ async function handleDirectApi(request, env) {
     reverseCheckAllocations(allInvoices, row.record);
     for (const allocation of allocations) {
       const invoice = allInvoices.find(item => invoiceIdMatches(item.id, allocation.invoiceId));
+      if (invoice && !checkCustomersMatch(invoice.client, row.record.client)) {
+        applyCheckAllocations(allInvoices, row.record.allocations || []);
+        return json({ message: 'El invoice seleccionado pertenece a otro cliente.' }, 400);
+      }
       if (!invoice || allocation.amount > invoiceBalance(invoice) + 0.01) {
         applyCheckAllocations(allInvoices, row.record.allocations || []);
         return json({ message: invoice ? `El monto de la factura ${invoice.folio} excede su saldo disponible (${invoiceBalance(invoice).toFixed(2)}).` : 'Una de las facturas ya no existe.' }, 400);
@@ -1223,7 +1289,8 @@ async function handleDirectApi(request, env) {
     }
     Object.assign(row.record, { date, series, total: Number(applied.reduce((sum, item) => sum + item.amount, 0).toFixed(2)), allocations: applied });
     await saveRecord(sql, 'checks', row.record.id, row.record, row.position);
-    return json({ message: `Cheque ${series} actualizado correctamente.`, check: row.record });
+    const updatedChecks = checks.map(check => String(check.id) === String(row.record.id) ? row.record : check);
+    return json({ message: `Cheque ${series} actualizado correctamente.`, check: row.record, invoices: attachCheckCustomerCreditHistory(invoices.filter(item => affected.has(String(item.id))), updatedChecks) });
   }
 
   if (path === '/api/agents' && request.method === 'GET') {
@@ -2224,15 +2291,22 @@ async function handleDirectApi(request, env) {
     if (!row) return json({ message: 'No se encontró la sincronización solicitada.' }, 404);
     const job = row.record;
     if (['queued', 'running'].includes(job.status)) {
-      const file = (job.files || [])[Number(job.scanned || 0)];
-      if (file) {
-        job.status = 'running';
-        job.currentFile = file.name;
-        job.message = `Procesando ${file.name}`;
-        await processInvoiceSyncFile(env, sql, job, file);
-        job.scanned = Number(job.scanned || 0) + 1;
-      }
-      if (Number(job.scanned || 0) >= Number(job.total || 0)) {
+      // Procesamos un lote por consulta para recuperar el comportamiento
+      // continuo anterior sin esperar una petición del navegador por archivo.
+      // La lógica de cada archivo permanece en processInvoiceSyncFile.
+      const batchSize = 5;
+      let batchProcessed = 0;
+      while (['queued', 'running'].includes(job.status) && batchProcessed < batchSize) {
+        const file = (job.files || [])[Number(job.scanned || 0)];
+        if (file) {
+          job.status = 'running';
+          job.currentFile = file.name;
+          job.message = `Procesando ${file.name}`;
+          await processInvoiceSyncFile(env, sql, job, file);
+          job.scanned = Number(job.scanned || 0) + 1;
+          batchProcessed += 1;
+        }
+        if (Number(job.scanned || 0) < Number(job.total || 0)) continue;
         if (job.phase === 'invoices' && Array.isArray(job.pendingReceivings) && job.pendingReceivings.length) {
           job.phase = 'receivings';
           job.files = job.pendingReceivings;
@@ -2240,12 +2314,12 @@ async function handleDirectApi(request, env) {
           job.scanned = 0;
           job.currentFile = '';
           job.message = `Facturas identificadas. Ahora se relacionarán ${job.total} recibimientos por nombre y referencias.`;
-        } else {
-          job.status = 'completed';
-          job.currentFile = '';
-          job.finishedAt = new Date().toISOString();
-          job.message = `Sincronización completada. ${job.processed || 0} procesadas, ${job.skipped || 0} ignoradas.`;
+          continue;
         }
+        job.status = 'completed';
+        job.currentFile = '';
+        job.finishedAt = new Date().toISOString();
+        job.message = `Sincronización completada. ${job.processed || 0} procesadas, ${job.skipped || 0} ignoradas.`;
       }
       await saveRecord(sql, 'invoiceSyncJobs', job.id, job, row.position);
     }

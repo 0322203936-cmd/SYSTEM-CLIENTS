@@ -9,6 +9,8 @@ function normalizeCustomer(value) {
 }
 
 const customerAliasGroups = new Map([
+  ['gringo-south', 'gringo-south'],
+  ['gringo-ventures-dba-dos-gringos', 'gringo-south'],
   ['we-got-flower', 'we-got-flowers'],
   ['we-got-flowers', 'we-got-flowers'],
   ['trader-joe-s', 'trader-joes'],
