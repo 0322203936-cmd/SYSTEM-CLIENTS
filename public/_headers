@@ -1,0 +1,14 @@
+# Files whose name changes with each build (main.<hash>.js...): the browser keeps them a year without asking
+# again. index.html is not here: it is always checked, so a new version is picked up right away.
+/main.*.js
+  Cache-Control: public, max-age=31536000, immutable
+/runtime.*.js
+  Cache-Control: public, max-age=31536000, immutable
+/polyfills.*.js
+  Cache-Control: public, max-age=31536000, immutable
+/styles.*.css
+  Cache-Control: public, max-age=31536000, immutable
+/Inter-*.woff2
+  Cache-Control: public, max-age=31536000, immutable
+/primeicons.*
+  Cache-Control: public, max-age=31536000, immutable

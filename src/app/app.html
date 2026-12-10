@@ -1,3 +1,4 @@
+<div class="top-progress" [class.top-progress-on]="httpBusy()" aria-hidden="true"></div>
 @if (!user()) {
   <main class="login-shell relative flex min-h-screen items-center justify-center px-5 py-20 sm:px-8">
     <div class="login-farm-badge" aria-hidden="true"><strong>Cultivating excellence</strong><em>since 2007</em></div>
@@ -459,11 +460,15 @@
                             </tr>
                           }
                         } @empty {
+                          @if (!checksLoaded()) {
+                            @for (row of skeletonRows; track row) {<tr class="skeleton-row" aria-hidden="true"><td colspan="8"><span class="skeleton-bar"></span><span class="skeleton-bar skeleton-bar-short"></span><span class="skeleton-bar"></span></td></tr>}
+                          } @else {
                           <tr class="cd-norecords-row">
                             <td colspan="8">
                               <div class="cd-norecords">{{ language() === 'es' ? 'No hay registros disponibles. Modifica los criterios del filtro' : 'No records available. Please modify the filter criteria' }}</div>
                             </td>
                           </tr>
+                          }
                         }
                       </tbody>
                     </table>
@@ -1317,7 +1322,9 @@
                       <td class="dash-td-c dash-td-money">{{ formatMoney(r.amount) }}</td>
                     </tr>
                   } @empty {
+                    @if (!invoicesLoaded()) { @for (row of skeletonRows.slice(0, 5); track row) {<tr class="skeleton-row" aria-hidden="true"><td colspan="5"><span class="skeleton-bar"></span><span class="skeleton-bar skeleton-bar-short"></span><span class="skeleton-bar"></span></td></tr>} } @else {
                     <tr><td colspan="5" class="dash-empty">{{ language() === 'es' ? 'No hay facturas para este año.' : 'No invoices for this year.' }}</td></tr>
+                    }
                   }
                 </tbody>
               </table>
@@ -1621,7 +1628,11 @@
               </ng-template>
 
               <ng-template pTemplate="emptymessage" let-columns>
+                @if (!invoicesLoaded()) {
+                  @for (row of skeletonRows; track row) {<tr class="skeleton-row" aria-hidden="true"><td [attr.colspan]="columns.length + 1"><span class="skeleton-bar"></span><span class="skeleton-bar skeleton-bar-short"></span><span class="skeleton-bar"></span></td></tr>}
+                } @else {
                 <tr><td [attr.colspan]="columns.length + 1" class="empty">{{ t('noResults') }}</td></tr>
+                }
               </ng-template>
             </p-table>
               </div>

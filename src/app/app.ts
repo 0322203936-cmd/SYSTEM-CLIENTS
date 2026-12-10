@@ -28,6 +28,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { faBell, faChevronDown, faEnvelope, faFloppyDisk, faGear, faHeadset, faLock, faPencil, faPhone, faPrint, faRightFromBracket, faShareFromSquare, faSpinner, faTrashCan, faUser } from '@fortawesome/free-solid-svg-icons';
 import { faUser as faUserRegular } from '@fortawesome/free-regular-svg-icons';
+import { backgroundRequest, httpPending } from './http-activity';
 import { CategoryScale, Chart, Filler, Legend, LineController, LineElement, LinearScale, PointElement, Tooltip } from 'chart.js';
 // xlsx-js-style pesa varios MB y solo se usa al exportar a Excel, así que se
 // carga bajo demanda en vez de viajar en el paquete inicial.
@@ -839,6 +840,13 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   notificationOpen = signal(false);
   toast = signal('');
   loading = signal(false);
+  /** /api requests in flight: shows the loading bar at the top */
+  httpBusy = computed(() => httpPending() > 0);
+  /** false until the invoices arrive the first time: the table shows gray rows instead of "no results" */
+  invoicesLoaded = signal(false);
+  /** same for the checks table */
+  checksLoaded = signal(false);
+  readonly skeletonRows = [1, 2, 3, 4, 5, 6, 7, 8];
   pdfReading = signal(false);
   pdfError = signal('');
   pdfViewerOpen = signal(false);
@@ -4955,7 +4963,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   private pollInvoiceSync(jobId: string) {
-    this.http.get<InvoiceSyncJob>(`/api/invoices/sync/status/${encodeURIComponent(jobId)}`, this.authOptions()).subscribe({
+    this.http.get<InvoiceSyncJob>(`/api/invoices/sync/status/${encodeURIComponent(jobId)}`, { ...this.authOptions(), context: backgroundRequest() }).subscribe({
       next: job => {
         this.invoiceSyncProgress.set(job);
         if (job.status === 'queued' || job.status === 'running') {
@@ -6232,6 +6240,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
             return;
           }
           this.invoices.set(invoices);
+          this.invoicesLoaded.set(true);
           this.initInvoiceDateRange(invoices);
           if (showLoading) this.loading.set(false);
           onLoaded?.();
@@ -6796,13 +6805,15 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     });
   }
 
-  private loadChecks() {
+  private loadChecks(background = false) {
     if (this.checksMutationInProgress) return;
     const readVersion = ++this.checksReadVersion;
-    this.http.get<CheckRecord[]>('/api/checks', this.authOptions()).subscribe({
+    const options = background ? { ...this.authOptions(), context: backgroundRequest() } : this.authOptions();
+    this.http.get<CheckRecord[]>('/api/checks', options).subscribe({
       next: checks => {
         if (readVersion !== this.checksReadVersion || this.checksMutationInProgress) return;
         this.checks.set(checks);
+        this.checksLoaded.set(true);
         if (this.checkSeriesMode() === 'auto') this.checkSeries.set(this.automaticCheckSeriesPreview());
       },
       error: error => this.notify(this.errorMessage(error))
@@ -6812,7 +6823,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   private startChecksAutoRefresh() {
     if (this.checksRefreshTimer) return;
     this.loadChecks();
-    this.checksRefreshTimer = setInterval(() => this.loadChecks(), 2500);
+    this.checksRefreshTimer = setInterval(() => this.loadChecks(true), 2500);
   }
 
   private stopChecksAutoRefresh() {
@@ -6870,6 +6881,8 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   private clearSession() {
+    this.invoicesLoaded.set(false);
+    this.checksLoaded.set(false);
     if (this.invoiceSyncPollTimer) {
       clearTimeout(this.invoiceSyncPollTimer);
       this.invoiceSyncPollTimer = null;
