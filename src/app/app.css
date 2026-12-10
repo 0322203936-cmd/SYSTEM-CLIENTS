@@ -114,7 +114,10 @@ table td { vertical-align: middle; }
 .portal-brand::after { position: absolute; right: 0; bottom: 0; left: 0; height: 3px; background: linear-gradient(90deg, #0b8bd5, #16a69e); content: ''; }
 .portal-brand-logo { width: 54px; height: 54px; border: 1px solid #edf1eb; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 4px 14px rgb(20 70 56 / .12); }
 .portal-brand small { font-size: .68rem; font-weight: 400; letter-spacing: .08em; text-transform: uppercase; }
-.portal-nav { position: relative; display: flex; min-height: 0; flex-direction: column; flex: 1 1 auto; gap: 6px; padding: 1.1rem 0 0; overflow: hidden; background: linear-gradient(180deg, #064d65 0%, #075b71 20%, #086d7f 43%, #0b8490 66%, #0e9d9e 84%, #16b4ae 100%); box-shadow: inset -2px 0 #e6aa32cc; }
+.portal-nav { position: relative; display: flex; min-height: 0; flex-direction: column; flex: 1 1 auto; gap: 6px; padding: 1.1rem 0 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .45) transparent; background: linear-gradient(180deg, #064d65 0%, #075b71 20%, #086d7f 43%, #0b8490 66%, #0e9d9e 84%, #16b4ae 100%); box-shadow: inset -2px 0 #e6aa32cc; }
+.portal-nav::-webkit-scrollbar { width: 5px; }
+.portal-nav::-webkit-scrollbar-track { background: transparent; }
+.portal-nav::-webkit-scrollbar-thumb { border-radius: 999px; background: rgb(255 255 255 / .45); }
 .portal-nav-item { position: relative; z-index: 1; }
 .portal-nav-item { display: flex !important; flex-direction: column !important; min-height: 52px; align-items: center; justify-content: center; gap: .3rem; border: 0; border-radius: 0; background: transparent; margin-right: 2px; padding: .5rem .15rem; color: rgb(255 255 255 / .82); font-size: .62rem; text-align: center; transition: .18s ease; flex-shrink: 0; overflow: visible; }
 .portal-nav-item:hover { background: rgb(255 255 255 / .12); color: #fff; }
@@ -133,6 +136,8 @@ table td { vertical-align: middle; }
 .portal-nav-bottom-item:hover { background: #143b57; }
 .portal-nav-bottom-item.portal-nav-item-active,
 .portal-nav-bottom-item.portal-nav-item-active:hover { background: #fff; }
+.portal-nav-footer { flex: 0 0 auto; background: #114267; }
+.portal-nav-footer .portal-nav-bottom-item { margin-top: 0; }
 
 .portal-brand > span:last-child, .portal-sidebar-footer span { display: none; }
 .portal-nav-item span {
@@ -940,6 +945,30 @@ table td { vertical-align: middle; }
   color: #8fa0a8;
   font-size: 1.1rem;
 }
+
+.weekly-report-page { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1rem; padding: 1.35rem 1.5rem 2rem; background: #fff; color: #18324a; }
+.weekly-report-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.weekly-report-header h1 { margin: .2rem 0 .25rem; color: #123b57; font: 600 1.45rem Georgia, serif; }
+.weekly-report-header p { margin: 0; color: #6b7f8a; font-size: .78rem; }
+.weekly-report-header > mat-icon { width: 2.3rem; height: 2.3rem; color: #0e7079; font-size: 2.3rem; }
+.weekly-report-kicker { color: #0e7079; font-size: .65rem; font-weight: 800; letter-spacing: .12em; }
+.weekly-report-table-wrap { min-width: 0; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid #d7e7e1; border-radius: 10px; background: #fff; }
+.weekly-report-table { width: 100%; min-width: 850px; border-collapse: collapse; font-size: .76rem; }
+.weekly-report-table th, .weekly-report-table td { padding: .62rem .72rem; border-bottom: 1px solid #edf2f0; text-align: right; white-space: nowrap; }
+.weekly-report-table th:first-child, .weekly-report-table td:first-child { position: sticky; left: 0; z-index: 2; min-width: 190px; text-align: left; }
+.weekly-report-table thead th { position: sticky; top: 0; z-index: 3; background: #0e647d; color: #fff; font-weight: 700; }
+.weekly-report-table thead th:first-child { left: 0; z-index: 4; }
+.weekly-report-table tbody tr:nth-child(even) { background: #f8fbfa; }
+.weekly-report-table tbody td { color: #38566a; }
+.weekly-report-table tbody td:first-child { background: #fff; }
+.weekly-report-table tbody tr:nth-child(even) td:first-child { background: #f8fbfa; }
+.weekly-report-table .weekly-report-company-row th { padding: .7rem .72rem; background: #0e647d; color: #fff; font-size: .78rem; letter-spacing: .05em; text-align: left; text-transform: uppercase; }
+.weekly-report-table .weekly-report-agent-row th { padding: .55rem .72rem; background: #dceeea; color: #0e647d; font-size: .72rem; letter-spacing: .04em; text-align: left; text-transform: uppercase; }
+.weekly-report-table .weekly-report-subtotal th { border-top: 1px solid #bddbd3; background: #f0f8f5; color: #123b57; font-weight: 800; }
+.weekly-report-table .weekly-report-company-total th { border-top: 2px solid #ffb84c; background: #faf2e5; color: #123b57; font-weight: 800; }
+.weekly-report-table .weekly-report-total { color: #123b57; font-weight: 800; }
+.weekly-report-table tfoot th { border-top: 2px solid #0e647d; border-bottom: 0; background: #eaf5f2; color: #123b57; font-weight: 800; }
+.weekly-report-empty { padding: 2rem !important; color: #8fa0a8 !important; text-align: center !important; }
 
 
 /* --- Account statement --- */

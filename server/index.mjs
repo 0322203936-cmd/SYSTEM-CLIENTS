@@ -1468,18 +1468,27 @@ app.get('/api/checks', authenticate, adminOnly, async (_req, res, next) => {
 app.post('/api/checks', authenticate, adminOnly, async (req, res, next) => {
   try {
     const date = String(req.body?.date || '').trim();
-    const series = String(req.body?.series || '').trim();
+    let series = String(req.body?.series || '').trim();
+    const automaticSeries = req.body?.automaticSeries === true;
     const client = String(req.body?.client || '').trim();
     const total = Number(req.body?.total);
     const invoiceIds = Array.from(new Set((Array.isArray(req.body?.invoiceIds) ? req.body.invoiceIds : []).map(normalizeInvoiceId).filter(id => id !== null)));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: 'La fecha del cheque no es válida.' });
-    if (!series) return res.status(400).json({ message: 'Captura la serie o número del cheque.' });
+    if (!series && !automaticSeries) return res.status(400).json({ message: 'Captura la serie o número del cheque.' });
     if (!client) return res.status(400).json({ message: 'Selecciona un cliente.' });
     if (!Number.isFinite(total) || total <= 0) return res.status(400).json({ message: 'El total del cheque debe ser mayor que cero.' });
     if (!invoiceIds.length) return res.status(400).json({ message: 'Selecciona al menos una factura.' });
 
     const db = await readDb();
     const clientKey = normalizeClientKey(client);
+    if (automaticSeries) {
+      const year = date.slice(0, 4);
+      const highest = (db.checks || []).reduce((max, check) => {
+        const match = String(check.series || '').match(new RegExp(`^PF-${year}-(\\d{6})$`, 'i'));
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, 0);
+      series = `PF-${year}-${String(highest + 1).padStart(6, '0')}`;
+    }
     const duplicateCheck = (db.checks || []).find(check => normalizeClientKey(check.client) === clientKey && normalizeReference(check.series) === normalizeReference(series));
     if (duplicateCheck) return res.status(409).json({ message: `El cheque ${series} ya está registrado para este cliente.` });
 
@@ -1572,9 +1581,15 @@ function reverseCheckAllocations(invoices, check) {
     if (!invoice) continue;
     const amount = Number(alloc.amount) || 0;
     if (amount <= 0) continue;
-    invoice.checkAmount = Math.max(0, Number(invoice.checkAmount || 0) - amount);
-    const currentBalance = checkInvoiceBalance(invoice);
-    invoice.balance = Number((currentBalance + amount).toFixed(2));
+    const previousCheckAmount = Number(invoice.checkAmount || 0);
+    invoice.checkAmount = Math.max(0, previousCheckAmount - amount);
+    // Rebuild from the invoice total and checks that remain. This avoids
+    // adding a deleted payment to a record that already stores its gross balance.
+    const baseBalance = Number(invoice.amount) - Number(invoice.creditAmount || 0);
+    const restoredBalance = Number.isFinite(baseBalance)
+      ? Math.max(0, baseBalance - invoice.checkAmount)
+      : checkInvoiceBalance(invoice) + amount;
+    invoice.balance = Number(restoredBalance.toFixed(2));
     if (invoice.balance > 0.01 && invoice.status === 'Pagada') invoice.status = 'Pendiente';
   }
 }
