@@ -112,7 +112,7 @@ function reconciliationDuplicateKey(client, folio) {
 
 function checkCustomersMatch(invoiceCustomer, selectedCustomer) {
   const aliases = new Map([
-    ['gringo-south', 'gringo-south'], ['gringo-ventures-dba-dos-gringos', 'gringo-south'],
+    ['gringo-south', 'gringo-south'], ['gringo-south-sa-de-cv', 'gringo-south'], ['gringo-ventures-dba-dos-gringos', 'gringo-south'],
     ['we-got-flower', 'we-got-flowers'], ['we-got-flowers', 'we-got-flowers'],
     ['trader-joe-s', 'trader-joes'], ['trader-joes', 'trader-joes'],
     ['wfs-spokane', 'washington-floral-service-inc-spokane'],
