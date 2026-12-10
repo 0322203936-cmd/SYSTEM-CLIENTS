@@ -6222,7 +6222,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     if (showLoading) this.loading.set(true);
     const pageSize = 100;
     const loadPage = (page: number, accumulated: Invoice[]) => {
-      this.http.get<Invoice[] | { items: Invoice[]; total: number }>(`/api/invoices?page=${page}&pageSize=${pageSize}`, this.authOptions()).subscribe({
+      this.http.get<Invoice[] | { items: Invoice[]; total: number }>(`/api/invoices?page=${page}&pageSize=${pageSize}&all=1`, this.authOptions()).subscribe({
         next: response => {
           const items = Array.isArray(response) ? response : (response.items || []);
           const invoices = [...accumulated, ...items];

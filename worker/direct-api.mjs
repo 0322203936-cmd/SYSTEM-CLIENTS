@@ -541,6 +541,14 @@ async function pagedInvoices(sql, user, pagination) {
     }
   }
   const where = filters.join(' AND ');
+  // all=1: every invoice in one trip (same filter and order as the pages, checks read once) instead of
+  // ~19 pages of 100 that each counted again and read all the checks again
+  if (pagination.all) {
+    const rows = await sql.query(`SELECT record FROM app_records WHERE ${where}
+    ORDER BY record->>'issued' DESC, record->>'id' DESC`, params);
+    const items = await attachCheckApplications(sql, rows.map(row => row.record));
+    return { items, total: items.length, page: 1, pageSize: items.length };
+  }
   const countRows = await sql.query(`SELECT COUNT(*)::int AS total FROM app_records WHERE ${where}`, params);
   const pageParams = [...params, pagination.pageSize, pagination.offset];
   const rows = await sql.query(`SELECT record FROM app_records WHERE ${where}
@@ -1041,7 +1049,7 @@ async function handleDirectApi(request, env) {
 
   if (path === '/api/invoices' && request.method === 'GET') {
     if (url.searchParams.has('page') || url.searchParams.has('pageSize')) {
-      return json(await pagedInvoices(sql, user, parseInvoicePagination(url)));
+      return json(await pagedInvoices(sql, user, { ...parseInvoicePagination(url), all: url.searchParams.get('all') === '1' }));
     }
     const invoices = await collection(sql, 'invoices');
     const assigned = expandClientKeys(user.assignedClients, clientKey);
