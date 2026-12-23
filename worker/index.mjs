@@ -33,6 +33,14 @@ export default {
       });
     }
 
-    return env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+    // El shell contiene el nombre hashado del bundle; nunca debe quedar una
+    // versión anterior del portal en una pestaña nueva después de un deploy.
+    if (request.method === 'GET' && requestUrl.pathname === '/') {
+      const headers = new Headers(response.headers);
+      headers.set('cache-control', 'no-store, no-cache, must-revalidate');
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+    return response;
   },
 };

@@ -36,7 +36,7 @@ import { CategoryScale, Chart, Filler, Legend, LineController, LineElement, Line
 
 type Status = 'Pagada' | 'Pendiente' | 'Vencida';
 type Role = 'admin' | 'client';
-type PortalPermission = 'dashboard' | 'invoices' | 'checks' | 'support' | 'credits' | 'reconciliation' | 'accountStatement' | 'marketing' | 'settings' | 'users' | 'preferences';
+type PortalPermission = 'dashboard' | 'invoices' | 'checks' | 'support' | 'credits' | 'reconciliation' | 'accountStatement' | 'report' | 'marketing' | 'settings' | 'users' | 'preferences';
 type Language = 'en' | 'es';
 type InvoiceSortKey = 'poNumber' | 'guideNumber' | 'folio' | 'client' | 'issued' | 'due' | 'amount' | 'status';
 type InvoiceView = 'all' | 'pending' | 'received' | 'paid' | 'overdue' | 'returns';
@@ -247,8 +247,16 @@ interface ReportWeek {
 interface ReportClientRow {
   client: string;
   company: 'pacifica' | 'centro';
+  agent?: string;
   amounts: Record<string, number>;
   total: number;
+}
+
+interface ReportHistoryRow {
+  client: string;
+  company: 'pacifica' | 'centro';
+  agent: string;
+  amounts: Record<string, number>;
 }
 
 interface ReportAgentGroup {
@@ -639,6 +647,20 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   activeTab = signal<'dashboard' | 'invoices' | 'clients'>('dashboard');
   reconciliationView = signal(false);
   taskCenterTab = signal('reconciliation');
+  reportHistory = signal<ReportHistoryRow[]>([]);
+  reportHistoryWeeks = signal<ReportWeek[]>([]);
+  /** Cierres del reporte únicamente; no representa ni modifica datos contables. */
+  reportWeekClosed = signal<Record<string, boolean>>({});
+  /** Orden visual de las semanas del Report; no modifica ningún cálculo ni dato. */
+  reportWeekOrder = signal<string[]>([]);
+  reportDraggedWeekKey = signal<string | null>(null);
+  reportFilterMode = signal<'all' | 'range' | 'compare'>('all');
+  reportRangeFrom = signal('');
+  reportRangeTo = signal('');
+  reportCompareWeeks = signal<string[]>([]);
+  reportCompanyFilter = signal<'all' | 'centro' | 'pacifica'>('all');
+  reportAgentFilter = signal<string[]>([]);
+  reportCustomerFilter = signal<string[]>([]);
   marketingRecipients = signal<{ email: string; client: string; bounced: boolean }[]>([]);
   marketingSelectedRecipients = signal<string[]>([]);
   marketingSubject = signal('Your Pacifica Farms documents are available');
@@ -798,6 +820,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     { key: 'credits', es: 'Créditos', en: 'Credits', icon: 'edit_document' },
     { key: 'reconciliation', es: 'Reconciliación', en: 'Reconciliation', icon: 'local_shipping' },
     { key: 'accountStatement', es: 'Estado de cuenta', en: 'Account statement', icon: 'account_balance' },
+    { key: 'report', es: 'Reporte', en: 'Report', icon: 'assessment' },
     { key: 'marketing', es: 'Marketing', en: 'Marketing', icon: 'campaign' },
     { key: 'settings', es: 'Configuración', en: 'Settings', icon: 'settings' },
     { key: 'users', es: 'Usuarios', en: 'Users', icon: 'manage_accounts' },
@@ -1662,26 +1685,212 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     return this.isWalmexInvoice(invoice) ? this.walmexPesosToDollars(value) : Number(value.toFixed(2));
   }
   reportWeeks = computed<ReportWeek[]>(() => {
+    const historicalWeeks = this.reportHistoryWeeks();
+    const historicalKeys = new Set(historicalWeeks.map(week => week.key));
     const weeks = new Map<string, ReportWeek>();
+    for (const week of historicalWeeks) weeks.set(week.key, week);
     for (const invoice of this.invoices()) {
       for (const date of [invoice.issued, ...this.reportCreditRecords(invoice).map(credit => this.reportCreditDate(credit))]) {
         const info = this.reportWeekInfo(date);
-        if (info && !weeks.has(info.key)) weeks.set(info.key, info);
+        if (info && (!historicalWeeks.length || (!historicalKeys.has(info.key) && info.key >= historicalWeeks[0].key)) && !weeks.has(info.key)) weeks.set(info.key, info);
       }
     }
+    if (historicalWeeks.length) return [...weeks.values()].sort((a, b) => a.start.localeCompare(b.start));
     const latest = [...weeks.values()].sort((a, b) => b.start.localeCompare(a.start)).slice(0, 10);
     return latest.sort((a, b) => a.start.localeCompare(b.start));
   });
+  onReportWeekDragStart(event: DragEvent, key: string): void {
+    this.reportDraggedWeekKey.set(key);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', key);
+    }
+  }
+  onReportWeekDragOver(event: DragEvent): void {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  }
+  onReportWeekDrop(event: DragEvent, targetKey: string): void {
+    event.preventDefault();
+    const sourceKey = this.reportDraggedWeekKey() || event.dataTransfer?.getData('text/plain') || '';
+    if (!sourceKey || sourceKey === targetKey) {
+      this.reportDraggedWeekKey.set(null);
+      return;
+    }
+    const keys = this.reportDisplayWeeks().map(week => week.key);
+    const from = keys.indexOf(sourceKey);
+    const to = keys.indexOf(targetKey);
+    if (from < 0 || to < 0) return;
+    keys.splice(from, 1);
+    keys.splice(to, 0, sourceKey);
+    this.reportWeekOrder.set(keys);
+    this.reportDraggedWeekKey.set(null);
+  }
+  onReportWeekDragEnd(): void { this.reportDraggedWeekKey.set(null); }
+  resetReportWeekOrder(): void { this.reportWeekOrder.set([]); }
+  private reportAssignedAgentForClient(client: string): string | undefined {
+    const configured = this.agentForCustomerName(client)?.name;
+    if (configured) return configured;
+    const current = this.user();
+    if (current?.role !== 'admin' && (current?.assignedClients || []).some(assigned => this.customerMatches(client, assigned))) return current.name;
+    return undefined;
+  }
+  reportAgentOptions = computed(() => [...new Set(this.reportClientRows().map(row => row.agent || this.reportAssignedAgentForClient(row.client) || (this.language() === 'es' ? 'Sin agente' : 'Unassigned')))].sort((a, b) => a.localeCompare(b)));
+  reportCustomerOptions = computed(() => [...new Set(this.reportClientRows().map(row => row.client))].sort((a, b) => a.localeCompare(b)));
+  setReportFilterMode(mode: 'all' | 'range' | 'compare'): void {
+    this.reportFilterMode.set(mode);
+    if (mode === 'range' && (!this.reportRangeFrom() || !this.reportRangeTo())) {
+      const weeks = this.reportAllDisplayWeeks();
+      this.reportRangeFrom.set(weeks[0]?.key || '');
+      this.reportRangeTo.set(weeks[weeks.length - 1]?.key || '');
+    }
+    if (mode === 'compare' && !this.reportCompareWeeks().length) {
+      const weeks = this.reportAllDisplayWeeks();
+      this.reportCompareWeeks.set(weeks.slice(-2).map(week => week.key));
+    }
+  }
+  clearReportFilters(): void {
+    this.reportFilterMode.set('all');
+    this.reportRangeFrom.set('');
+    this.reportRangeTo.set('');
+    this.reportCompareWeeks.set([]);
+    this.reportCompanyFilter.set('all');
+    this.reportAgentFilter.set([]);
+    this.reportCustomerFilter.set([]);
+  }
+  async exportReportExcel(): Promise<void> {
+    const XLSXStyle = await this.loadXlsxStyle();
+    const isSpanish = this.language() === 'es';
+    const weeks = this.reportDisplayWeeks();
+    const rows = this.reportFilteredClientRows();
+    const data: (string | number)[][] = [[
+      isSpanish ? 'Empresa' : 'Company',
+      isSpanish ? 'Agente' : 'Agent',
+      isSpanish ? 'Cliente' : 'Customer',
+      ...weeks.map(week => week.key),
+      isSpanish ? 'Total general' : 'Grand total',
+    ]];
+    for (const row of rows) {
+      const agent = row.agent || this.reportAssignedAgentForClient(row.client) || (isSpanish ? 'Sin agente' : 'Unassigned');
+      data.push([row.company === 'centro' ? this.issuerName('centro') : 'Pacifica Farms', agent, row.client, ...weeks.map(week => Number((row.amounts[week.key] || 0).toFixed(2))), Number(row.total.toFixed(2))]);
+    }
+    const totals = this.reportWeekTotals();
+    data.push(['', '', isSpanish ? 'Total general' : 'Grand total', ...weeks.map(week => Number((totals[week.key] || 0).toFixed(2))), Number(this.reportGrandTotal().toFixed(2))]);
+    const ws = XLSXStyle.utils.aoa_to_sheet(data);
+    const range = XLSXStyle.utils.decode_range(ws['!ref'] as string);
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const ref = XLSXStyle.utils.encode_cell({ r: 0, c });
+      if (ws[ref]) ws[ref].s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0E647D' } }, alignment: { horizontal: 'center' } };
+    }
+    const lastRow = data.length - 1;
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const ref = XLSXStyle.utils.encode_cell({ r: lastRow, c });
+      if (ws[ref]) ws[ref].s = { font: { bold: true, color: { rgb: '123B57' } }, fill: { fgColor: { rgb: 'EAF5F2' } } };
+    }
+    ws['!cols'] = [{ wch: 25 }, { wch: 22 }, { wch: 34 }, ...weeks.map(() => ({ wch: 13 })), { wch: 15 }];
+    const wb = XLSXStyle.utils.book_new();
+    XLSXStyle.utils.book_append_sheet(wb, ws, (isSpanish ? 'Reporte semanal' : 'Weekly report').slice(0, 31));
+    XLSXStyle.writeFile(wb, `reporte-semanal-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  }
+  reportAllDisplayWeeks = computed<ReportWeek[]>(() => {
+    const weeks = this.reportWeeks();
+    const available = new Map(weeks.map(week => [week.key, week]));
+    const orderedKeys = this.reportWeekOrder().filter(key => available.has(key));
+    for (const week of weeks) if (!orderedKeys.includes(week.key)) orderedKeys.push(week.key);
+    return orderedKeys.map(key => available.get(key)!).filter(Boolean);
+  });
+  reportVisibleWeekKeys = computed(() => {
+    const weeks = this.reportAllDisplayWeeks();
+    const mode = this.reportFilterMode();
+    if (mode === 'compare') return new Set(this.reportCompareWeeks());
+    if (mode === 'range') {
+      const from = this.reportRangeFrom();
+      const to = this.reportRangeTo();
+      return new Set(weeks.filter(week => (!from || week.key >= from) && (!to || week.key <= to)).map(week => week.key));
+    }
+    return new Set(weeks.map(week => week.key));
+  });
+  reportFilteredClientRows = computed<ReportClientRow[]>(() => {
+    const visible = this.reportVisibleWeekKeys();
+    const agents = new Set(this.reportAgentFilter().filter(Boolean));
+    const customers = new Set(this.reportCustomerFilter().filter(Boolean));
+    return this.reportClientRows().map(row => {
+      const amounts: Record<string, number> = {};
+      let total = 0;
+      for (const [key, value] of Object.entries(row.amounts)) if (visible.has(key)) {
+        amounts[key] = value;
+        total += value;
+      }
+      return { ...row, amounts, total: Number(total.toFixed(2)) };
+    }).filter(row => {
+      const agent = row.agent || this.reportAssignedAgentForClient(row.client) || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
+      return (this.reportCompanyFilter() === 'all' || row.company === this.reportCompanyFilter())
+        && (!agents.size || agents.has(agent))
+        && (!customers.size || customers.has(row.client))
+        && (Math.abs(row.total) > 0.005 || Object.values(row.amounts).some(amount => Math.abs(Number(amount) || 0) > 0.005));
+    });
+  });
+  reportDisplayWeeks = computed<ReportWeek[]>(() => this.reportAllDisplayWeeks().filter(week => this.reportVisibleWeekKeys().has(week.key)));
+  isReportWeekClosed(key: string): boolean {
+    const explicit = this.reportWeekClosed()[key];
+    if (typeof explicit === 'boolean') return explicit;
+    // Las semanas históricas ya entregadas se consideran cerradas. Las nuevas
+    // (desde 2649 en este ejercicio) nacen abiertas hasta que un administrador
+    // las confirme como cerradas.
+    return Number(key) < 2649;
+  }
+  reportWeekStatusLabel(key: string): string {
+    return this.isReportWeekClosed(key)
+      ? (this.language() === 'es' ? 'Semana cerrada' : 'Week closed')
+      : (this.language() === 'es' ? 'Semana no cerrada' : 'Week not closed');
+  }
+  onReportWeekContextMenu(event: MouseEvent, key: string): void {
+    event.preventDefault();
+    if (this.user()?.role !== 'admin') return;
+    const closing = !this.isReportWeekClosed(key);
+    const message = closing
+      ? (this.language() === 'es' ? `¿Confirmar cierre de la semana ${key}?` : `Confirm closing week ${key}?`)
+      : (this.language() === 'es' ? `¿Reabrir la semana ${key}?` : `Reopen week ${key}?`);
+    if (!window.confirm(message)) return;
+    const next = { ...this.reportWeekClosed(), [key]: closing };
+    this.reportWeekClosed.set(next);
+    this.http.patch<{ statuses?: Record<string, boolean> }>('/api/report/week-statuses', { statuses: next }, this.authOptions()).subscribe({
+      next: response => this.reportWeekClosed.set(response?.statuses || next),
+      error: () => {
+        this.reportWeekClosed.set({ ...this.reportWeekClosed(), [key]: !closing });
+        window.alert(this.language() === 'es' ? 'No se pudo guardar el estado de la semana.' : 'The week status could not be saved.');
+      },
+    });
+  }
   reportClientRows = computed<ReportClientRow[]>(() => {
     const weeks = this.reportWeeks();
     const allowed = new Set(weeks.map(week => week.key));
+    const historicalKeys = new Set(this.reportHistoryWeeks().map(week => week.key));
+    const currentUser = this.user();
+    const assignedClients = currentUser?.role === 'admin' ? [] : (currentUser?.assignedClients || []);
     const rows = new Map<string, ReportClientRow>();
+    for (const historical of this.reportHistory()) {
+      if (assignedClients.length && !assignedClients.some(assigned => this.customerMatches(historical.client, assigned))) continue;
+      const rowKey = `${historical.company}|${this.normalizeInvoiceSearch(historical.client)}`;
+      const currentAgent = this.reportAssignedAgentForClient(historical.client);
+      const row = rows.get(rowKey) || { client: historical.client, company: historical.company, agent: currentAgent || historical.agent, amounts: {}, total: 0 };
+      row.agent = currentAgent || historical.agent || row.agent;
+      for (const [key, value] of Object.entries(historical.amounts || {})) {
+        if (!allowed.has(key)) continue;
+        const amount = Number(value || 0);
+        if (!Number.isFinite(amount)) continue;
+        row.amounts[key] = Number(((row.amounts[key] || 0) + amount).toFixed(2));
+        row.total = Number((row.total + amount).toFixed(2));
+      }
+      rows.set(rowKey, row);
+    }
     for (const invoice of this.invoices()) {
       const client = this.customerDisplayName(invoice.client);
       const info = this.reportWeekInfo(invoice.issued);
       if (!client || !info) continue;
+      if (historicalKeys.has(info.key)) continue;
       const company = this.invoiceIssuerKey(invoice);
-      const rowKey = `${company}|${client}`;
+      const rowKey = `${company}|${this.normalizeInvoiceSearch(client)}`;
       const row = rows.get(rowKey) || { client, company, amounts: {}, total: 0 };
       const addAmount = (date: string, rawAmount: number) => {
         const week = this.reportWeekInfo(date);
@@ -1711,16 +1920,16 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   });
   reportWeekTotals = computed(() => {
     const totals: Record<string, number> = {};
-    for (const row of this.reportClientRows()) {
+    for (const row of this.reportFilteredClientRows()) {
       for (const [key, amount] of Object.entries(row.amounts)) totals[key] = Number(((totals[key] || 0) + amount).toFixed(2));
     }
     return totals;
   });
-  reportGrandTotal = computed(() => this.reportClientRows().reduce((sum, row) => sum + row.total, 0));
+  reportGrandTotal = computed(() => this.reportFilteredClientRows().reduce((sum, row) => sum + row.total, 0));
   reportAgentGroups = computed<ReportAgentGroup[]>(() => {
     const groups = new Map<string, ReportAgentGroup>();
-    for (const row of this.reportClientRows()) {
-      const assignedAgent = this.agentForCustomerName(row.client)?.name;
+    for (const row of this.reportFilteredClientRows()) {
+      const assignedAgent = row.agent || this.reportAssignedAgentForClient(row.client);
       const agent = assignedAgent || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
       const group = groups.get(agent) || { agent, rows: [], totals: {}, total: 0 };
       group.rows.push(row);
@@ -1732,9 +1941,9 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   });
   reportCompanyGroups = computed<ReportCompanyGroup[]>(() => {
     const companies = new Map<'pacifica' | 'centro', ReportCompanyGroup>();
-    for (const row of this.reportClientRows()) {
+    for (const row of this.reportFilteredClientRows()) {
       const company = companies.get(row.company) || { company: row.company, agentGroups: [], totals: {}, total: 0 };
-      const assignedAgent = this.agentForCustomerName(row.client)?.name;
+      const assignedAgent = row.agent || this.reportAssignedAgentForClient(row.client);
       const agent = assignedAgent || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
       let agentGroup = company.agentGroups.find(group => group.agent === agent);
       if (!agentGroup) {
@@ -2372,10 +2581,12 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
       try {
         const profile = JSON.parse(savedUser) as UserProfile;
         this.user.set(profile);
+        this.refreshSessionProfile();
         this.loadEmailStatus();
         this.loadInvoices();
         this.loadNotifications();
         if (profile.role === 'admin') { this.loadClients(); this.loadAgents(); this.loadChecks(); this.loadEmailTemplates(); this.loadEmailLog(); }
+        if (this.canViewPortalModule('report')) { this.loadReportHistory(); this.loadReportWeekStatuses(); }
         if (profile.role === 'admin' && this.reconciliationView()) this.loadReconciliation();
         if (profile.role === 'admin') this.resumeInvoiceSyncJob();
       } catch { this.clearSession(); }
@@ -2385,6 +2596,42 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   ngOnDestroy() {
     this.stopChecksAutoRefresh();
     this.destroyDashboardChart();
+  }
+
+  private refreshSessionProfile(): void {
+    this.http.get<UserProfile>('/api/account', this.authOptions()).subscribe({
+      next: profile => {
+        this.user.set(profile);
+        sessionStorage.setItem('fc-user', JSON.stringify(profile));
+        if (this.canViewPortalModule('report')) { this.loadReportHistory(); this.loadReportWeekStatuses(); }
+      },
+      error: () => { /* conserva la sesión local si la actualización silenciosa falla */ },
+    });
+  }
+
+  private loadReportHistory(attempt = 0): void {
+    const endpoint = `/api/report/history?refresh=${Date.now()}`;
+    this.http.get<{ weeks?: ReportWeek[]; rows?: ReportHistoryRow[] }>(endpoint, this.authOptions()).subscribe({
+      next: response => {
+        this.reportHistoryWeeks.set(Array.isArray(response?.weeks) ? response.weeks : []);
+        this.reportHistory.set(Array.isArray(response?.rows) ? response.rows : []);
+      },
+      error: () => {
+        if (attempt < 2) {
+          window.setTimeout(() => this.loadReportHistory(attempt + 1), 500 * (attempt + 1));
+          return;
+        }
+        this.reportHistoryWeeks.set([]);
+        this.reportHistory.set([]);
+      },
+    });
+  }
+
+  private loadReportWeekStatuses(): void {
+    this.http.get<{ statuses?: Record<string, boolean> }>('/api/report/week-statuses', this.authOptions()).subscribe({
+      next: response => this.reportWeekClosed.set(response?.statuses || {}),
+      error: () => this.reportWeekClosed.set({}),
+    });
   }
 
   ngAfterViewInit() {
@@ -2423,6 +2670,12 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     url.searchParams.set('view', 'reconciliation');
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
     if (this.user()?.role === 'admin') this.loadReconciliation();
+  }
+
+  openReport() {
+    this.openReconciliation();
+    this.taskCenterTab.set('report');
+    if (this.canViewPortalModule('report')) { this.loadReportHistory(); this.loadReportWeekStatuses(); }
   }
 
   openMarketing() {
@@ -2622,6 +2875,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   canViewPortalModule(permission: PortalPermission) {
     const current = this.user();
     if (!current) return false;
+    if (current.role === 'admin' && permission === 'report') return true;
     if (!current.permissions?.length) {
       return current.role === 'admin' || ['dashboard', 'invoices', 'credits', 'accountStatement', 'preferences'].includes(permission);
     }

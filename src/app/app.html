@@ -105,7 +105,7 @@
   </div>
   </div>
 
-  <div class="portal-shell" [class.account-view-active]="accountView() || preferencesView() || activeTab() === 'clients' || (reconciliationView() && taskCenterTab() === 'settings') || (activeTab() === 'dashboard' && !accountView() && !preferencesView() && !reconciliationView())" [class.preferences-view-active]="preferencesView()" (click)="menuOpen.set(false)">
+  <div class="portal-shell" [class.account-view-active]="accountView() || preferencesView() || activeTab() === 'clients' || (reconciliationView() && taskCenterTab() === 'settings') || (activeTab() === 'dashboard' && !accountView() && !preferencesView() && !reconciliationView())" [class.preferences-view-active]="preferencesView()" [class.report-view-active]="reconciliationView() && taskCenterTab() === 'report'" (click)="menuOpen.set(false)">
     <aside class="portal-sidebar">
       <div class="portal-brand"><img class="portal-brand-logo" src="/pacifica-farms-logo.jpeg" alt="Pacifica Farms"><span>Pacifica<br><small>Farms</small></span></div>
       <nav class="portal-nav" aria-label="Portal navigation">
@@ -119,7 +119,7 @@
         @if (user()!.role === 'admin') {<button type="button" class="portal-nav-item" [class.portal-nav-item-active]="reconciliationView() && taskCenterTab() === 'activity'" (click)="openReconciliation(); openPortalActivity()"><i class="nav-symbol" aria-hidden="true">insights</i><span>{{ language() === 'es' ? 'Actividad' : 'Activity' }}</span></button>}
         @if (user()!.role === 'admin' && canViewPortalModule('marketing')) {<button type="button" class="portal-nav-item" [class.portal-nav-item-active]="reconciliationView() && taskCenterTab() === 'marketing'" (click)="openMarketing()"><i class="nav-symbol" aria-hidden="true">campaign</i><span>Marketing</span></button>}
         @if (user()!.role === 'admin' && canViewPortalModule('settings')) {<button type="button" class="portal-nav-item" [class.portal-nav-item-active]="reconciliationView() && taskCenterTab() === 'settings'" (click)="openReconciliation(); taskCenterTab.set('settings')"><kendo-svg-icon [icon]="kendoSettingsIcon" aria-hidden="true"></kendo-svg-icon><span>{{ language() === 'es' ? 'Configuración' : 'Settings' }}</span></button>}
-        @if (user()!.role === 'admin') {<button type="button" class="portal-nav-item" [class.portal-nav-item-active]="reconciliationView() && taskCenterTab() === 'report'" (click)="openReconciliation(); taskCenterTab.set('report')"><i class="nav-symbol" aria-hidden="true">assessment</i><span>{{ language() === 'es' ? 'Reporte' : 'Report' }}</span></button>}
+        @if (canViewPortalModule('report')) {<button type="button" class="portal-nav-item" [class.portal-nav-item-active]="reconciliationView() && taskCenterTab() === 'report'" (click)="openReport()"><i class="nav-symbol" aria-hidden="true">assessment</i><span>{{ language() === 'es' ? 'Reporte' : 'Report' }}</span></button>}
       </nav>
       @if (canViewPortalModule('preferences')) {<div class="portal-nav-footer"><button type="button" class="portal-nav-item portal-nav-bottom-item" [class.portal-nav-item-active]="preferencesView()" (click)="openPreferences()"><kendo-svg-icon [icon]="kendoPreferencesIcon" aria-hidden="true"></kendo-svg-icon><span>{{ t('preferences') }}</span></button></div>}
     </aside>
@@ -268,7 +268,7 @@
                 <span class="task-center-nav-text">{{ language() === 'es' ? 'Configuración' : 'Settings' }}</span>
                 <span class="task-center-nav-badge" style="background: transparent; color: black; font-weight: 500;">{{ syncResult()?.issues?.length || 0 }}</span>
               </button>}
-              @if (user()!.role === 'admin') {<button type="button" class="task-center-nav-item" [class.active]="taskCenterTab() === 'report'" (click)="taskCenterTab.set('report')">
+              @if (canViewPortalModule('report')) {<button type="button" class="task-center-nav-item" [class.active]="taskCenterTab() === 'report'" (click)="openReport()">
                 <div class="task-center-nav-icon"><mat-icon fontSet="material-icons-outlined" style="color: #8fa0a8;">assessment</mat-icon></div>
                 <span class="task-center-nav-text">{{ language() === 'es' ? 'Reporte' : 'Report' }}</span>
                 <span class="task-center-nav-badge" style="background: transparent; color: black; font-weight: 500;"></span>
@@ -1211,22 +1211,37 @@
               </section>
             } @else if (taskCenterTab() === 'report') {
               <section class="weekly-report-page">
+                <div class="weekly-report-filters">
+                  <label><span>{{ language() === 'es' ? 'Vista' : 'View' }}</span><select [ngModel]="reportFilterMode()" (ngModelChange)="setReportFilterMode($event)"><option value="all">{{ language() === 'es' ? 'Todas las semanas' : 'All weeks' }}</option><option value="range">{{ language() === 'es' ? 'Rango de semanas' : 'Week range' }}</option><option value="compare">{{ language() === 'es' ? 'Semana contra semana' : 'Week vs. week' }}</option></select></label>
+                  @if (reportFilterMode() === 'range') {
+                    <label><span>{{ language() === 'es' ? 'Desde' : 'From' }}</span><select [ngModel]="reportRangeFrom()" (ngModelChange)="reportRangeFrom.set($event)">@for (week of reportAllDisplayWeeks(); track week.key) {<option [value]="week.key">{{ week.key }}</option>}</select></label>
+                    <label><span>{{ language() === 'es' ? 'Hasta' : 'To' }}</span><select [ngModel]="reportRangeTo()" (ngModelChange)="reportRangeTo.set($event)">@for (week of reportAllDisplayWeeks(); track week.key) {<option [value]="week.key">{{ week.key }}</option>}</select></label>
+                  }
+                  @if (reportFilterMode() === 'compare') {
+                    <label class="weekly-report-filter-wide"><span>{{ language() === 'es' ? 'Semanas a comparar (Ctrl + clic para varias)' : 'Weeks to compare (Ctrl + click for multiple)' }}</span><select multiple size="1" [ngModel]="reportCompareWeeks()" (ngModelChange)="reportCompareWeeks.set($event)">@for (week of reportAllDisplayWeeks(); track week.key) {<option [value]="week.key">{{ week.key }}</option>}</select></label>
+                  }
+                  <label><span>{{ language() === 'es' ? 'Empresa' : 'Company' }}</span><select [ngModel]="reportCompanyFilter()" (ngModelChange)="reportCompanyFilter.set($event)"><option value="all">{{ language() === 'es' ? 'Todas' : 'All' }}</option><option value="centro">Centro Floricultor B.C</option><option value="pacifica">Pacifica Farms</option></select></label>
+                  <label class="weekly-report-filter-wide"><span>{{ language() === 'es' ? 'Agentes' : 'Agents' }}</span><select multiple size="1" [ngModel]="reportAgentFilter()" (ngModelChange)="reportAgentFilter.set($event)"><option [value]="''">{{ language() === 'es' ? 'Todos' : 'All' }}</option>@for (agent of reportAgentOptions(); track agent) {<option [value]="agent">{{ agent }}</option>}</select></label>
+                  <label class="weekly-report-filter-wide"><span>{{ language() === 'es' ? 'Clientes' : 'Customers' }}</span><select multiple size="1" [ngModel]="reportCustomerFilter()" (ngModelChange)="reportCustomerFilter.set($event)"><option [value]="''">{{ language() === 'es' ? 'Todos' : 'All' }}</option>@for (customer of reportCustomerOptions(); track customer) {<option [value]="customer">{{ customer }}</option>}</select></label>
+                  <button type="button" class="weekly-report-clear-filters" (click)="clearReportFilters()">{{ language() === 'es' ? 'Limpiar' : 'Clear' }}</button>
+                  <button type="button" class="weekly-report-export" (click)="exportReportExcel()" [attr.title]="language() === 'es' ? 'Exportar Reporte a Excel' : 'Export report to Excel'" [attr.aria-label]="language() === 'es' ? 'Exportar Reporte a Excel' : 'Export report to Excel'"><mat-icon>table_view</mat-icon></button>
+                </div>
                 <div class="weekly-report-table-wrap">
                   <table class="weekly-report-table">
-                    <thead><tr><th>{{ language() === 'es' ? 'Cliente' : 'Customer' }}</th>@for (week of reportWeeks(); track week.key) {<th>{{ week.key }}</th>}<th>{{ language() === 'es' ? 'Total general' : 'Grand total' }}</th></tr></thead>
+                    <thead><tr><th>{{ language() === 'es' ? 'Cliente' : 'Customer' }}</th>@for (week of reportDisplayWeeks(); track week.key) {<th class="weekly-report-week-header" [class.weekly-report-week-open]="!isReportWeekClosed(week.key)" [class.weekly-report-week-dragging]="reportDraggedWeekKey() === week.key" draggable="true" (contextmenu)="onReportWeekContextMenu($event, week.key)" (dragstart)="onReportWeekDragStart($event, week.key)" (dragover)="onReportWeekDragOver($event)" (drop)="onReportWeekDrop($event, week.key)" (dragend)="onReportWeekDragEnd()"><span>{{ week.key }}</span>@if (!isReportWeekClosed(week.key)) {<small>{{ reportWeekStatusLabel(week.key) }}</small>} <span aria-hidden="true">⋮⋮</span></th>}<th class="weekly-report-grand-total-header">{{ language() === 'es' ? 'Total general' : 'Grand total' }}</th></tr></thead>
                     <tbody>
                       @for (company of reportCompanyGroups(); track company.company) {
-                        <tr class="weekly-report-company-row"><th [attr.colspan]="reportWeeks().length + 2">{{ issuerName(company.company) }}</th></tr>
+                        <tr class="weekly-report-company-row"><th>{{ issuerName(company.company) }}</th><th class="weekly-report-label-fill" [attr.colspan]="reportDisplayWeeks().length + 1"></th></tr>
                         @for (group of company.agentGroups; track group.agent) {
-                          <tr class="weekly-report-agent-row"><th [attr.colspan]="reportWeeks().length + 2">{{ group.agent }}</th></tr>
-                          @for (row of group.rows; track row.client) {<tr><td>{{ row.client }}</td>@for (week of reportWeeks(); track week.key) {<td>{{ row.amounts[week.key] ? formatMoney(row.amounts[week.key]) : '—' }}</td>}<td class="weekly-report-total">{{ formatMoney(row.total) }}</td></tr>}
-                          <tr class="weekly-report-subtotal"><th>{{ language() === 'es' ? 'Subtotal' : 'Subtotal' }} {{ group.agent }}</th>@for (week of reportWeeks(); track week.key) {<th>{{ formatMoney(group.totals[week.key] || 0) }}</th>}<th>{{ formatMoney(group.total) }}</th></tr>
+                          <tr class="weekly-report-agent-row"><th>{{ group.agent }}</th><th class="weekly-report-label-fill" [attr.colspan]="reportDisplayWeeks().length + 1"></th></tr>
+                          @for (row of group.rows; track row.client) {<tr><td>{{ row.client }}</td>@for (week of reportDisplayWeeks(); track week.key) {<td [class.weekly-report-week-open]="!isReportWeekClosed(week.key)">{{ row.amounts[week.key] ? formatMoney(row.amounts[week.key]) : '—' }}</td>}<td class="weekly-report-total">{{ formatMoney(row.total) }}</td></tr>}
+                          <tr class="weekly-report-subtotal"><th>{{ language() === 'es' ? 'Subtotal' : 'Subtotal' }} {{ group.agent }}</th>@for (week of reportDisplayWeeks(); track week.key) {<th [class.weekly-report-week-open]="!isReportWeekClosed(week.key)">{{ formatMoney(group.totals[week.key] || 0) }}</th>}<th>{{ formatMoney(group.total) }}</th></tr>
                         }
-                        <tr class="weekly-report-company-total"><th>{{ language() === 'es' ? 'Total empresa' : 'Company total' }} {{ company.company === 'centro' ? issuerName(company.company) : 'Pacifica Farms' }}</th>@for (week of reportWeeks(); track week.key) {<th>{{ formatMoney(company.totals[week.key] || 0) }}</th>}<th>{{ formatMoney(company.total) }}</th></tr>
+                        <tr class="weekly-report-company-total"><th>{{ language() === 'es' ? 'Total empresa' : 'Company total' }} {{ company.company === 'centro' ? issuerName(company.company) : 'Pacifica Farms' }}</th>@for (week of reportDisplayWeeks(); track week.key) {<th [class.weekly-report-week-open]="!isReportWeekClosed(week.key)">{{ formatMoney(company.totals[week.key] || 0) }}</th>}<th>{{ formatMoney(company.total) }}</th></tr>
                       }
-                      @if (!reportAgentGroups().length) {<tr><td class="weekly-report-empty" [attr.colspan]="reportWeeks().length + 2">{{ language() === 'es' ? 'No hay facturas con fecha de emisión para mostrar.' : 'There are no invoices with an issued date to display.' }}</td></tr>}
+                      @if (!reportAgentGroups().length) {<tr><td class="weekly-report-empty" [attr.colspan]="reportDisplayWeeks().length + 2">{{ language() === 'es' ? 'No hay facturas con fecha de emisión para mostrar.' : 'There are no invoices with an issued date to display.' }}</td></tr>}
                     </tbody>
-                    @if (reportClientRows().length) {<tfoot><tr><th>{{ language() === 'es' ? 'Total general' : 'Grand total' }}</th>@for (week of reportWeeks(); track week.key) {<th>{{ formatMoney(reportWeekTotals()[week.key] || 0) }}</th>}<th>{{ formatMoney(reportGrandTotal()) }}</th></tr></tfoot>}
+                    @if (reportFilteredClientRows().length) {<tfoot><tr><th>{{ language() === 'es' ? 'Total general' : 'Grand total' }}</th>@for (week of reportDisplayWeeks(); track week.key) {<th [class.weekly-report-week-open]="!isReportWeekClosed(week.key)">{{ formatMoney(reportWeekTotals()[week.key] || 0) }}</th>}<th>{{ formatMoney(reportGrandTotal()) }}</th></tr></tfoot>}
                   </table>
                 </div>
               </section>

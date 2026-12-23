@@ -412,7 +412,11 @@ function adminOnly(user) {
   return user?.role === 'admin';
 }
 
-const portalPermissions = new Set(['dashboard', 'invoices', 'checks', 'support', 'credits', 'reconciliation', 'accountStatement', 'settings', 'users', 'preferences']);
+function reportAccess(user) {
+  return adminOnly(user) || (Array.isArray(user?.permissions) && user.permissions.includes('report'));
+}
+
+const portalPermissions = new Set(['dashboard', 'invoices', 'checks', 'support', 'credits', 'reconciliation', 'accountStatement', 'report', 'settings', 'users', 'preferences']);
 function sanitizePermissions(value) {
   return Array.isArray(value) ? [...new Set(value.map(String).filter(item => portalPermissions.has(item)))] : [];
 }
@@ -979,7 +983,13 @@ async function handleDirectApi(request, env) {
       const users = await collection(sql, 'users');
       const user = users.find(item => String(item.username || '').toLowerCase() === normalized || String(item.email || '').toLowerCase() === normalized);
       if (user) {
-        if (!password && user.active !== false) return json({ requiresPassword: true });
+        if (user.active === false) return json({ message: 'Usuario o contraseña incorrectos.' }, 401);
+        if (!password && !String(user.passwordHash || '')) {
+          const session = await issueSession(user, env.JWT_SECRET);
+          await logPortalAccess(sql, user, 'manual-passwordless');
+          return json(session);
+        }
+        if (!password) return json({ requiresPassword: true });
         if (user.active === false || !(await bcrypt.compare(password, String(user.passwordHash || '')))) return json({ message: 'Usuario o contraseña incorrectos.' }, 401);
         const session = await issueSession(user, env.JWT_SECRET);
         await logPortalAccess(sql, user, 'manual');
@@ -1002,6 +1012,34 @@ async function handleDirectApi(request, env) {
   if (auth.response) return auth.response;
   const user = auth.user;
   const sql = sqlClient(env);
+
+  if (path === '/api/report/history' && request.method === 'GET') {
+    if (!reportAccess(user)) return json({ message: 'No tienes permiso para ver Report.' }, 403);
+    const row = await recordByKey(sql, 'reportHistory', '2026-weeks-1-41');
+    const record = row?.record || { year: 2026, weeks: [], rows: [] };
+    if (user.role === 'admin' || !Array.isArray(user.assignedClients) || !user.assignedClients.length) return json(record);
+    const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const assigned = user.assignedClients.map(normalize);
+    return json({ ...record, rows: (record.rows || []).filter(item => assigned.includes(normalize(item.client))) });
+  }
+
+  if (path === '/api/report/week-statuses' && request.method === 'GET') {
+    if (!reportAccess(user)) return json({ message: 'No tienes permiso para ver Report.' }, 403);
+    const row = await recordByKey(sql, 'reportWeekStatuses', '2026');
+    return json(row?.record || { year: 2026, statuses: {} });
+  }
+
+  if (path === '/api/report/week-statuses' && request.method === 'PATCH') {
+    if (!adminOnly(user)) return json({ message: 'Acceso exclusivo para administradores.' }, 403);
+    const body = await request.json();
+    const input = body?.statuses && typeof body.statuses === 'object' ? body.statuses : {};
+    const statuses = Object.fromEntries(Object.entries(input)
+      .filter(([key, value]) => /^\d{4}$/.test(String(key)) && typeof value === 'boolean'));
+    const record = { year: 2026, statuses };
+    const previous = await recordByKey(sql, 'reportWeekStatuses', '2026');
+    await saveRecord(sql, 'reportWeekStatuses', '2026', record, previous?.position ?? null);
+    return json(record);
+  }
 
   if (path === '/api/account' && request.method === 'GET') {
     if (user.loginSource === 'email-history') return json(publicUser(user));
@@ -1359,8 +1397,8 @@ async function handleDirectApi(request, env) {
     const username = String(body?.username || '').trim();
     const email = String(body?.email || '').trim().toLowerCase();
     const password = String(body?.password || '');
-    if (!name || !username || !email || !password) return json({ message: 'Nombre, usuario, correo y contraseña son obligatorios.' }, 400);
-    if (password.length < 8) return json({ message: 'La contraseña debe tener al menos 8 caracteres.' }, 400);
+    if (!name || !username || !email) return json({ message: 'Nombre, usuario y correo son obligatorios.' }, 400);
+    if (password && password.length < 8) return json({ message: 'La contraseña debe tener al menos 8 caracteres.' }, 400);
     const users = await collection(sql, 'users');
     if (users.some(item => String(item.username || '').toLowerCase() === username.toLowerCase())) return json({ message: 'Ese nombre de usuario ya está registrado.' }, 409);
     if (users.some(item => String(item.email || '').toLowerCase() === email)) return json({ message: 'Ese correo ya está registrado.' }, 409);
@@ -1375,7 +1413,7 @@ async function handleDirectApi(request, env) {
       role: body?.role === 'admin' ? 'admin' : 'client',
       active: true,
       createdAt: new Date().toISOString(),
-      passwordHash: await bcrypt.hash(password, 12),
+      passwordHash: password ? await bcrypt.hash(password, 12) : '',
     };
     await saveRecord(sql, 'users', newUser.id, newUser, users.length);
     return json(publicAdminUser(newUser), 201);
@@ -2340,7 +2378,8 @@ async function handleDirectApi(request, env) {
     const invoices = await collection(sql, 'invoices');
     const invoice = invoices.find(item => String(item.id) === String(pdfMatch[1]));
     if (!invoice) return json({ message: 'No se encontró la factura.' }, 404);
-    if (user.loginSource === 'email-history' ? !historyInvoiceAccess(user, invoice, clientKey) : (user.role !== 'admin' && clientKey(invoice.client) !== clientKey(user.clientKey) && String(invoice.email || '').toLowerCase() !== String(user.email || '').toLowerCase())) return json({ message: 'No tienes permiso para ver esta factura.' }, 403);
+    const assignedInvoice = Array.isArray(user.assignedClients) && user.assignedClients.some(value => clientKey(value) === clientKey(invoice.client));
+    if (user.loginSource === 'email-history' ? !historyInvoiceAccess(user, invoice, clientKey) : (user.role !== 'admin' && !assignedInvoice && clientKey(invoice.client) !== clientKey(user.clientKey) && String(invoice.email || '').toLowerCase() !== String(user.email || '').toLowerCase())) return json({ message: 'No tienes permiso para ver esta factura.' }, 403);
     return invoicePdfResponse(request, env, invoice, pdfMatch[2] === 'receiving-pdf' ? 'receiving' : 'invoice');
   }
 

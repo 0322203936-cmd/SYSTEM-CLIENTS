@@ -113,7 +113,9 @@ export async function loadWalmexInvoices(databaseUrl, checks = []) {
   // appears, without writing into that source database.
   for (const check of [...(Array.isArray(checks) ? checks : [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))) {
     if (check?.customerCredit && matchesWalmex(check.client, 'Walmex')) {
-      applyCustomerCreditToInvoices(projected, check, matchesWalmex);
+      // Walmex aplica el saldo a favor a las facturas abiertas más antiguas,
+      // aunque su fecha sea anterior a la del cheque.
+      applyCustomerCreditToInvoices(projected, check, matchesWalmex, { allowEarlierDates: true });
     }
   }
   return attachCheckCustomerCreditHistory(projected, checks);

@@ -41,21 +41,21 @@ function applyOneCustomerCredit(invoice, check, amount) {
   return applied;
 }
 
-function isEligibleCreditInvoice(invoice, check, customerMatches) {
+function isEligibleCreditInvoice(invoice, check, customerMatches, options = {}) {
   const issued = String(invoice?.issued || '').slice(0, 10);
   const checkDate = String(check?.date || '').slice(0, 10);
   return String(invoice?.id) !== String(check?.customerCredit?.sourceInvoiceId)
     && customerMatches(invoice?.client || '', check?.client || '')
-    && (!issued || !checkDate || issued >= checkDate)
+    && (options.allowEarlierDates === true || !issued || !checkDate || issued >= checkDate)
     && invoiceBalance(invoice) > 0.01;
 }
 
 /** Consume a check's remaining customer credit on eligible, later invoices. */
-export function applyCustomerCreditToInvoices(invoices, check, customerMatches) {
+export function applyCustomerCreditToInvoices(invoices, check, customerMatches, options = {}) {
   if (!check?.customerCredit || typeof customerMatches !== 'function') return [];
   const changed = [];
   const ordered = [...invoices]
-    .filter(invoice => isEligibleCreditInvoice(invoice, check, customerMatches))
+    .filter(invoice => isEligibleCreditInvoice(invoice, check, customerMatches, options))
     .sort((a, b) => String(a.issued || a.due || '').localeCompare(String(b.issued || b.due || ''))
       || String(a.due || '').localeCompare(String(b.due || ''))
       || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
