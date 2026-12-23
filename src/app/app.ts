@@ -18,7 +18,7 @@ import { shouldUseWalmexCache } from './walmex-cache-policy.mjs';
 import { visibleStatementCompanies } from './statement-company-policy.mjs';
 import { accountStatementInvoiceBalance } from './account-statement-balance.mjs';
 import { getPortalStartupView } from './portal-startup-view.mjs';
-import { cartIcon, clipboardTextIcon, documentManagerIcon, dollarIcon, fileReportIcon, gearIcon, globeOutlineIcon, layout2By2Icon, userOutlineIcon } from '@progress/kendo-svg-icons';
+import { clipboardTextIcon, documentManagerIcon, dollarIcon, fileReportIcon, gearIcon, globeOutlineIcon, layout2By2Icon, userOutlineIcon } from '@progress/kendo-svg-icons';
 import { FaIconComponent } from '@fortawesome/angular-fontawesome';
 import { EditorComponent } from '@tinymce/tinymce-angular';
 import { TableModule } from 'primeng/table';
@@ -42,9 +42,6 @@ type InvoiceSortKey = 'poNumber' | 'guideNumber' | 'folio' | 'client' | 'issued'
 type InvoiceView = 'all' | 'pending' | 'received' | 'paid' | 'overdue' | 'returns';
 type InvoiceSearchField = 'number' | 'client' | 'concept';
 type AccountStatementSortKey = 'expiration' | 'date' | 'poNumber' | 'invoice' | 'daysExpiration' | AccountStatementAgingBucket;
-type ReconciliationSort = 'date' | 'missing' | 'found';
-type ReconciliationFilterKey = 'folio' | 'series' | 'client' | 'result' | 'validation';
-type CreditReconciliationFilterKey = 'po' | 'folio' | 'client' | 'date' | 'validation';
 
 Chart.register(CategoryScale, LinearScale, PointElement, LineController, LineElement, Filler, Tooltip, Legend);
 
@@ -104,8 +101,8 @@ const LOGIN_COPY = {
     clientSubtitle: 'View the status and details of all your documents.', newInvoice: 'New invoice', totalBilling: 'Total billing',
     registeredInvoices: 'invoices registered', paid: 'Paid', completedPayments: 'Completed payments', outstanding: 'Outstanding',
     followUp: 'Requires follow-up', searchPlaceholder: 'Search by number, client, or description', all: 'All', allStatuses: 'All', allCustomers: 'All customers', dateRange: 'Date range', receivingFilter: 'Receiving', withReceiving: 'With receiving', withoutReceiving: 'Without receiving', pending: 'Pending', overdue: 'Overdue', received: 'Received',
-    invoice: 'Invoice', customer: 'Customer', issued: 'Issued', due: 'Due date', amount: 'Amount', balanceSystem: 'System balance', balanceContPaq: 'ContPAQ balance', status: 'Status', action: 'Action',
-    reconciliation: 'Task Center', checks: 'Checks', uploadExcel: 'Upload Excel', systemInvoices: 'Invoices in system', excelInvoices: 'Invoices in ContPAQ', totalAmount: 'Total amount', totalSystemBalance: 'Total system balance', totalContPaqBalance: 'Total ContPAQ balance', filterByDate: 'Filter by date', refresh: 'Refresh', folioLabel: 'Invoice', seriesPo: 'Series / PO', dateLabel: 'Date', resultLabel: 'Result', foundResult: 'Found', missingResult: 'Missing', readingExcel: 'Reading Excel…', noReconciliation: 'No invoices to reconcile.',
+    invoice: 'Invoice', customer: 'Customer', issued: 'Issued', due: 'Due date', amount: 'Amount', status: 'Status', action: 'Action',
+    checks: 'Checks',
     viewDetails: 'View details', viewInvoice: 'Invoice PDF', viewReceiving: 'Receiving', uploadReceiving: 'Upload receiving', noResults: 'No invoices match these filters.', systemFooter: 'Invoice management and client portal',
     invoiceData: 'Invoice information', invoiceNumber: 'Invoice No.', poNumber: 'PO Number', invoicePdf: 'Invoice PDF', receivingPdf: 'Receiving PDF', readingPdf: 'Reading invoice PDF...', customerName: 'Customer name *', email: 'Email address', concept: 'Description *',
     issueDate: 'Issue date', dueDate: 'Due date', amountUsd: 'Amount (USD)', cancel: 'Cancel', createInvoice: 'Create invoice',
@@ -149,7 +146,7 @@ const LOGIN_COPY = {
     clientSubtitle: 'Consulta el estado y detalle de todos tus comprobantes.', newInvoice: 'Nueva factura', totalBilling: 'Facturación total',
     registeredInvoices: 'facturas registradas', paid: 'Pagado', completedPayments: 'Cobros completados', outstanding: 'Por cobrar',
     followUp: 'Requiere seguimiento', searchPlaceholder: 'Buscar por folio, cliente o concepto', all: 'Todas', allStatuses: 'Todos', allCustomers: 'Todos los clientes', dateRange: 'Rango de fechas', receivingFilter: 'Recibimiento', withReceiving: 'Con recibimiento', withoutReceiving: 'Sin recibimiento', pending: 'Pendiente', overdue: 'Vencida', received: 'Recibido',
-    invoice: 'Factura', customer: 'Cliente', issued: 'Emisión', due: 'Vencimiento', amount: 'Importe', balanceSystem: 'Balance Sistema', balanceContPaq: 'Balance ContPAQ', status: 'Estado', action: 'Acción',
+    invoice: 'Factura', customer: 'Cliente', issued: 'Emisión', due: 'Vencimiento', amount: 'Importe', status: 'Estado', action: 'Acción',
     viewDetails: 'Ver detalle', viewInvoice: 'PDF de factura', viewReceiving: 'Recibimiento', uploadReceiving: 'Subir recibimiento', noResults: 'No encontramos facturas con esos filtros.', systemFooter: 'Sistema de consulta y administración',
     invoiceData: 'Datos del comprobante', invoiceNumber: 'Número de factura', poNumber: 'Número PO', invoicePdf: 'PDF de factura', receivingPdf: 'PDF de recibimiento', readingPdf: 'Leyendo PDF de factura...', customerName: 'Nombre del cliente *', email: 'Correo electrónico', concept: 'Concepto *',
     issueDate: 'Fecha de emisión', dueDate: 'Fecha de vencimiento', amountUsd: 'Importe (USD)', cancel: 'Cancelar', createInvoice: 'Crear factura',
@@ -163,7 +160,7 @@ const LOGIN_COPY = {
     passwordEdit: 'Nueva contraseña (vacío conserva la actual)', passwordHint: 'Mínimo 8 caracteres', saveChanges: 'Guardar cambios', createClient: 'Crear cliente',
     clientCreated: 'Cuenta de cliente creada', clientUpdated: 'Cuenta de cliente actualizada', clientDeleted: 'Cliente eliminado', noClients: 'No hay cuentas de clientes.',
     deactivate: 'Desactivar', activate: 'Activar', deleteClientConfirm: 'Eliminar al cliente', accountCredentials: 'Para agregar otro contacto, usa el mismo nombre del cliente y un correo diferente.', clientAccount: 'Client account',
-    reconciliation: 'Centro de Tareas', checks: 'Cheques', uploadExcel: 'Subir Excel', systemInvoices: 'Facturas en el sistema', excelInvoices: 'Facturas en ContPAQ', totalAmount: 'Importe total', totalSystemBalance: 'Balance total del sistema', totalContPaqBalance: 'Balance total ContPAQ', filterByDate: 'Filtrar por fecha', refresh: 'Actualizar', folioLabel: 'Factura', seriesPo: 'Serie / PO', dateLabel: 'Fecha', resultLabel: 'Resultado', foundResult: 'Encontrada', missingResult: 'Faltante', readingExcel: 'Leyendo Excel…', noReconciliation: 'No hay facturas para conciliar.',
+    checks: 'Cheques',
     companyName: 'PACIFICA FARMS', loginDescription: 'Tu solución para consultar tus facturas y dar seguimiento a tus pagos.', emailLabel: 'Correo electrónico *', continueLabel: 'Continuar', signInLabel: 'Ingresar', loginWithLabel: 'Ingresar a Pacifica', authenticating: 'Autenticando', joinUs: 'Crear cuenta', joinConnect: 'Conectar', forgotPassword: '¿Olvidaste tu contraseña?',
     accessInfo: 'Información de acceso', viewPermissions: 'Permisos de visualización', viewPermissionsDesc: 'Selecciona las empresas de las cuales este agente puede ver facturas y comprobantes.',
     deleteAccount: 'Eliminar cuenta', deleteAccountDesc: 'Si eliminas a este usuario ya no podrá acceder al portal.',
@@ -320,54 +317,6 @@ interface AccountStatementMovementGroup {
   totalCharges: number;
   totalPayments: number;
   balance: number;
-}
-
-interface ReconciliationRow {
-  folio: string;
-  series: string;
-  client: string;
-  date: string;
-  total: number;
-  balanceSystem: number | null;
-  balanceContPaq: number | null;
-  inContPaq: boolean;
-  inSystem: boolean;
-  sourceStatus: 'both' | 'contpaq' | 'system';
-  existsInSystem: boolean;
-  systemInvoiceId: number | null;
-  validation: 'valid' | 'amount-different' | 'missing' | 'live-invoice' | 'excel-duplicate' | 'system-duplicate' | 'both-duplicate';
-}
-
-interface ReconciliationResponse {
-  source: string;
-  statementSource?: string | null;
-  statementUploadedAt?: string | null;
-  rows: ReconciliationRow[];
-  totals: { excel: number; found: number; missing: number };
-  pagination?: { page: number; pageSize: number; total: number };
-}
-
-interface CreditReconciliationRow {
-  po: string;
-  folios: string;
-  client: string;
-  date: string;
-  systemCredits: string;
-  systemAmount: number | null;
-  excelAmount: number | null;
-  difference: number | null;
-  agent: string;
-  systemCount: number;
-  excelCount: number;
-  sourceStatus: 'both' | 'system' | 'excel';
-  validation: 'valid' | 'amount-different' | 'missing' | 'duplicate';
-}
-
-interface CreditReconciliationResponse {
-  source: string;
-  rows: CreditReconciliationRow[];
-  totals: { excel: number; system: number; both: number; missing: number; different: number };
-  pagination?: { page: number; pageSize: number; total: number };
 }
 
 type SupportTicketStatus = 'open' | 'in_progress' | 'resolved';
@@ -583,7 +532,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   readonly kendoChecksIcon = clipboardTextIcon;
   readonly kendoSupportIcon = userOutlineIcon;
   readonly kendoCreditsIcon = dollarIcon;
-  readonly kendoReconciliationIcon = cartIcon;
   readonly kendoStatementIcon = documentManagerIcon;
   readonly kendoSettingsIcon = gearIcon;
   readonly kendoPreferencesIcon = globeOutlineIcon;
@@ -646,7 +594,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   showForm = signal(false);
   activeTab = signal<'dashboard' | 'invoices' | 'clients'>('dashboard');
   reconciliationView = signal(false);
-  taskCenterTab = signal('reconciliation');
+  taskCenterTab = signal('modified_sos');
   reportHistory = signal<ReportHistoryRow[]>([]);
   reportHistoryWeeks = signal<ReportWeek[]>([]);
   /** Cierres del reporte únicamente; no representa ni modifica datos contables. */
@@ -775,33 +723,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   accountStatementViewMode = signal<'detailed' | 'summary' | 'movements'>('detailed');
   creditReportCustomerFilter = signal<string[]>([]);
   creditReportCustomerFilterOpen = signal(false);
-  reconciliationRows = signal<ReconciliationRow[]>([]);
-  reconciliationTotals = signal({ excel: 0, found: 0, missing: 0 });
-  reconciliationSource = signal('');
-  reconciliationStatementSource = signal('');
-  reconciliationLoading = signal(false);
-  reconciliationDateFrom = signal('');
-  reconciliationDateTo = signal('');
-  reconciliationSort = signal<ReconciliationSort>('date');
-  reconciliationHeaderFilter = signal<ReconciliationFilterKey | null>(null);
-  reconciliationFolioFilter = signal('');
-  reconciliationSeriesFilter = signal('');
-  reconciliationClientFilter = signal('');
-  reconciliationResultFilter = signal<'all' | 'both' | 'contpaq' | 'system'>('all');
-  reconciliationValidationFilter = signal<'all' | 'valid' | 'duplicate' | 'amount-different' | 'missing' | 'live-invoice'>('all');
-  reconciliationSection = signal<'invoices' | 'credits'>('invoices');
-  creditReconciliationRows = signal<CreditReconciliationRow[]>([]);
-  creditReconciliationTotals = signal({ excel: 0, system: 0, both: 0, missing: 0, different: 0 });
-  creditReconciliationSource = signal('');
-  creditReconciliationLoading = signal(false);
-  creditReconciliationHeaderFilter = signal<CreditReconciliationFilterKey | null>(null);
-  creditReconciliationPoFilter = signal('');
-  creditReconciliationFolioFilter = signal('');
-  creditReconciliationClientFilter = signal('');
-  creditReconciliationDateFilter = signal('');
-  creditReconciliationValidationFilter = signal<'all' | 'valid' | 'amount-different' | 'missing' | 'duplicate'>('all');
-  creditReconciliationMatchedCount = computed(() => this.creditReconciliationRows().filter(row => row.validation === 'valid').length);
-  creditReconciliationReviewCount = computed(() => this.creditReconciliationRows().filter(row => row.validation === 'duplicate').length + this.creditReconciliationTotals().missing);
   clients = signal<ClientUser[]>([]);
   agents = signal<Agent[]>([]);
   agentSearch = signal('');
@@ -818,7 +739,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     { key: 'checks', es: 'Checks', en: 'Checks', icon: 'shopping_bag' },
     { key: 'support', es: 'Atención al cliente', en: 'Customer support', icon: 'support_agent' },
     { key: 'credits', es: 'Créditos', en: 'Credits', icon: 'edit_document' },
-    { key: 'reconciliation', es: 'Reconciliación', en: 'Reconciliation', icon: 'local_shipping' },
     { key: 'accountStatement', es: 'Estado de cuenta', en: 'Account statement', icon: 'account_balance' },
     { key: 'report', es: 'Reporte', en: 'Report', icon: 'assessment' },
     { key: 'marketing', es: 'Marketing', en: 'Marketing', icon: 'campaign' },
@@ -928,7 +848,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   @HostListener('document:click', ['$event'])
   closeAccountMenuOnOutsideClick(event: MouseEvent) {
     const target = event.target as HTMLElement | null;
-    if (!target?.closest('.reconciliation-filter-header')) this.reconciliationHeaderFilter.set(null);
     if (!target?.closest('.credit-report-customer-header')) this.creditReportCustomerFilterOpen.set(false);
     if (!target?.closest('.credit-report-customer-header')) this.creditReportCustomerFilterOpen.set(false);
     if (!target?.closest('.checks-tool-wrap') && !target?.closest('.cd-tool-wrap')) { this.checksDateMenuOpen.set(false); this.checksExportMenuOpen.set(false); }
@@ -2008,93 +1927,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     return String(latest?.id) === String(invoice.id);
   }
 
-  filteredReconciliationRows = computed(() => {
-    const query = this.search().trim().toLowerCase();
-    const rows = this.reconciliationRows().filter(row => {
-      const from = !this.reconciliationDateFrom() || row.date >= this.reconciliationDateFrom();
-      const to = !this.reconciliationDateTo() || row.date <= this.reconciliationDateTo();
-      const text = `${row.folio} ${row.series || ''} ${row.client} ${row.total}`.toLowerCase();
-      const folioFilter = !this.reconciliationFolioFilter() || row.folio.toLowerCase().includes(this.reconciliationFolioFilter().trim().toLowerCase());
-      const seriesFilter = !this.reconciliationSeriesFilter() || row.series.toLowerCase().includes(this.reconciliationSeriesFilter().trim().toLowerCase());
-      const clientFilter = this.customerQueryMatches(row.client, this.reconciliationClientFilter());
-      const resultFilter = this.reconciliationResultFilter() === 'all' || row.sourceStatus === this.reconciliationResultFilter();
-      const validationFilter = this.reconciliationValidationFilter() === 'all'
-        || (this.reconciliationValidationFilter() === 'duplicate' && row.validation.includes('duplicate'))
-        || (this.reconciliationValidationFilter() === 'amount-different' && row.validation === 'amount-different')
-        || (this.reconciliationValidationFilter() === 'missing' && row.validation === 'missing')
-        || (this.reconciliationValidationFilter() === 'live-invoice' && row.validation === 'live-invoice')
-        || (this.reconciliationValidationFilter() === 'valid' && row.validation === 'valid');
-      return from && to && folioFilter && seriesFilter && clientFilter && resultFilter && validationFilter && (!query || text.includes(query));
-    });
-    const sort = this.reconciliationSort();
-    return [...rows].sort((a, b) => {
-      if (sort === 'missing' || sort === 'found') {
-        const aIsBoth = a.sourceStatus === 'both';
-        const bIsBoth = b.sourceStatus === 'both';
-        if (aIsBoth !== bIsBoth) {
-          if (sort === 'missing') return aIsBoth ? 1 : -1;
-          return aIsBoth ? -1 : 1;
-        }
-      }
-
-      const dateOrder = b.date.localeCompare(a.date);
-      if (dateOrder !== 0) return dateOrder;
-      return a.folio.localeCompare(b.folio, undefined, { numeric: true });
-    });
-  });
-  reconciliationExcelTotal = computed(() => this.filteredReconciliationRows().filter(row => row.inContPaq).length);
-  reconciliationSystemTotal = computed(() => this.filteredReconciliationRows().filter(row => row.inSystem).length);
-  reconciliationAmountTotal = computed(() => this.filteredReconciliationRows().reduce((sum, row) => sum + (Number.isFinite(row.total) ? row.total : 0), 0));
-  reconciliationSystemBalanceTotal = computed(() => this.filteredReconciliationRows().reduce((sum, row) => sum + (row.balanceSystem !== null && Number.isFinite(row.balanceSystem) ? row.balanceSystem : 0), 0));
-  reconciliationContPaqBalanceTotal = computed(() => this.filteredReconciliationRows().reduce((sum, row) => sum + (row.balanceContPaq !== null && Number.isFinite(row.balanceContPaq) ? row.balanceContPaq : 0), 0));
-
-  filteredCreditReconciliationRows = computed(() => {
-    const query = this.search().trim().toLowerCase();
-    const po = this.creditReconciliationPoFilter().trim().toLowerCase();
-    const folio = this.creditReconciliationFolioFilter().trim().toLowerCase();
-    const client = this.creditReconciliationClientFilter().trim().toLowerCase();
-    const date = this.creditReconciliationDateFilter().trim().toLowerCase();
-    const validation = this.creditReconciliationValidationFilter();
-
-    return this.creditReconciliationRows().filter(row => {
-      const searchable = `${row.po} ${row.folios} ${row.client} ${row.date} ${row.agent}`.toLowerCase();
-      return (!query || searchable.includes(query))
-        && (!po || row.po.toLowerCase().includes(po))
-        && (!folio || row.folios.toLowerCase().includes(folio))
-        && this.customerQueryMatches(row.client, client)
-        && (!date || row.date.toLowerCase().includes(date))
-        && (validation === 'all' || row.validation === validation);
-    });
-  });
-
-  reconciliationValidationLabel(row: ReconciliationRow) {
-    const labels = this.language() === 'es'
-      ? { valid: 'Correcta', 'amount-different': 'Monto diferente', missing: 'Faltante', 'live-invoice': 'Factura viva', 'excel-duplicate': 'Duplicada en Excel', 'system-duplicate': 'Duplicada en sistema', 'both-duplicate': 'Duplicada en ambos' }
-      : { valid: 'Valid', 'amount-different': 'Amount different', missing: 'Missing', 'live-invoice': 'Live invoice', 'excel-duplicate': 'Duplicate in Excel', 'system-duplicate': 'Duplicate in system', 'both-duplicate': 'Duplicate in both' };
-    return labels[row.validation];
-  }
-
-  toggleReconciliationHeaderFilter(key: ReconciliationFilterKey, event: MouseEvent) {
-    event.stopPropagation();
-    this.reconciliationHeaderFilter.set(this.reconciliationHeaderFilter() === key ? null : key);
-  }
-
-  toggleCreditReconciliationHeaderFilter(key: CreditReconciliationFilterKey, event: MouseEvent) {
-    event.stopPropagation();
-    this.creditReconciliationHeaderFilter.set(this.creditReconciliationHeaderFilter() === key ? null : key);
-  }
-
-  closeReconciliationHeaderFilter() {
-    this.reconciliationHeaderFilter.set(null);
-  }
-
-  reconciliationResultLabel(row: ReconciliationRow) {
-    if (row.sourceStatus === 'both') return this.language() === 'es' ? 'Ambas' : 'Both';
-    if (row.sourceStatus === 'system') return this.language() === 'es' ? 'Solo sistema' : 'System only';
-    return this.language() === 'es' ? 'Solo ContPAQ' : 'ContPAQ only';
-  }
-
-
   setInvoicePage(page: number) {
     this.invoicePage.set(Math.min(Math.max(1, page), this.invoiceTotalPages()));
   }
@@ -2282,10 +2114,8 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   @HostListener('document:pointerdown', ['$event'])
-  closeReconciliationFilterOnOutsidePointer(event: PointerEvent) {
+  closeFiltersOnOutsidePointer(event: PointerEvent) {
     const target = event.target as HTMLElement | null;
-    if (!target?.closest('.reconciliation-filter-header')) this.reconciliationHeaderFilter.set(null);
-    if (!target?.closest('.credit-reconciliation-filter-header')) this.creditReconciliationHeaderFilter.set(null);
     if (!target?.closest('.credit-report-customer-header')) this.creditReportCustomerFilterOpen.set(false);
     if (!target?.closest('.credit-report-customer-header')) this.creditReportCustomerFilterOpen.set(false);
     if (!target?.closest('.checks-tool-wrap') && !target?.closest('.cd-tool-wrap')) { this.checksDateMenuOpen.set(false); this.checksExportMenuOpen.set(false); }
@@ -2587,7 +2417,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
         this.loadNotifications();
         if (profile.role === 'admin') { this.loadClients(); this.loadAgents(); this.loadChecks(); this.loadEmailTemplates(); this.loadEmailLog(); }
         if (this.canViewPortalModule('report')) { this.loadReportHistory(); this.loadReportWeekStatuses(); }
-        if (profile.role === 'admin' && this.reconciliationView()) this.loadReconciliation();
         if (profile.role === 'admin') this.resumeInvoiceSyncJob();
       } catch { this.clearSession(); }
     }
@@ -2663,13 +2492,11 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   openReconciliation() {
     this.accountView.set(false);
     this.preferencesView.set(false);
-    this.taskCenterTab.set(this.user()?.role === 'admin' ? 'reconciliation' : 'modified_sos');
+    this.taskCenterTab.set('modified_sos');
     this.reconciliationView.set(true);
-    this.reconciliationSection.set('invoices');
     const url = new URL(window.location.href);
     url.searchParams.set('view', 'reconciliation');
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
-    if (this.user()?.role === 'admin') this.loadReconciliation();
   }
 
   openReport() {
@@ -2732,66 +2559,9 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     });
   }
 
-  openCreditReconciliation() {
-    this.reconciliationSection.set('credits');
-    this.loadCreditReconciliation();
-  }
-
-  openInvoiceReconciliation() {
-    this.reconciliationSection.set('invoices');
-    if (this.user()?.role === 'admin') this.loadReconciliation();
-  }
-
-  async loadCreditReconciliation() {
-    this.creditReconciliationLoading.set(true);
-    try {
-      let page = 1; let result: CreditReconciliationResponse | null = null; const rows: CreditReconciliationRow[] = [];
-      do {
-        result = await firstValueFrom(this.http.get<CreditReconciliationResponse>(`/api/reconciliation/credits?page=${page}&pageSize=100`, this.authOptions()));
-        rows.push(...(result.rows || []));
-        if (!result.pagination || rows.length >= result.pagination.total || !result.rows.length) break;
-        page += 1;
-      } while (page < 1000);
-      if (result) { this.creditReconciliationRows.set(rows); this.creditReconciliationTotals.set(result.totals); this.creditReconciliationSource.set(result.source); }
-    } catch (error) { this.notify(this.errorMessage(error)); }
-    finally { this.creditReconciliationLoading.set(false); }
-  }
-
-  uploadCreditReconciliationExcel(event: Event) {
-    const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    this.creditReconciliationLoading.set(true);
-    const formData = new FormData();
-    formData.append('excel', file);
-    this.http.post<{ message: string }>('/api/reconciliation/credits/upload', formData, this.authOptions()).subscribe({
-      next: response => {
-        this.notify(response.message);
-        (event.target as HTMLInputElement).value = '';
-        this.loadCreditReconciliation();
-      },
-      error: error => {
-        this.creditReconciliationLoading.set(false);
-        (event.target as HTMLInputElement).value = '';
-        this.notify(this.errorMessage(error));
-      }
-    });
-  }
-
-  creditReconciliationValidationLabel(row: CreditReconciliationRow) {
-    const labels = this.language() === 'es'
-      ? { valid: 'Correcto', 'amount-different': 'Monto diferente', missing: 'Faltante', duplicate: 'Duplicado' }
-      : { valid: 'Matched', 'amount-different': 'Amount different', missing: 'Missing', duplicate: 'Duplicate' };
-    return labels[row.validation];
-  }
-
   toggleCreditCustomerFilter(event: MouseEvent) {
     event.stopPropagation();
     this.creditReportCustomerFilterOpen.update(open => !open);
-  }
-
-  cycleReconciliationResultSort() {
-    const current = this.reconciliationSort();
-    this.reconciliationSort.set(current === 'date' ? 'missing' : current === 'missing' ? 'found' : 'date');
   }
 
   showDashboard() {
@@ -5177,7 +4947,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
         this.syncResult.set(res);
         this.notify(res.message);
         this.loadInvoices();
-        this.loadReconciliation();
         this.isSyncingStatement.set(false);
         event.target.value = '';
       },
@@ -7084,50 +6853,6 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     if (!this.checksRefreshTimer) return;
     clearInterval(this.checksRefreshTimer);
     this.checksRefreshTimer = null;
-  }
-
-  async loadReconciliation() {
-    this.reconciliationLoading.set(true);
-    try {
-      let page = 1; let result: ReconciliationResponse | null = null; const rows: ReconciliationRow[] = [];
-      do {
-        result = await firstValueFrom(this.http.get<ReconciliationResponse>(`/api/reconciliation?page=${page}&pageSize=100`, this.authOptions()));
-        rows.push(...(result.rows || []));
-        if (!result.pagination || rows.length >= result.pagination.total || !result.rows.length) break;
-        page += 1;
-      } while (page < 1000);
-      if (result) { this.reconciliationRows.set(rows); this.reconciliationTotals.set(result.totals); this.reconciliationSource.set(result.source); this.reconciliationStatementSource.set(result.statementSource || ''); }
-    } catch (error) { this.notify(this.errorMessage(error)); }
-    finally { this.reconciliationLoading.set(false); }
-  }
-
-  uploadReconciliationExcel(event: Event) {
-    const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    this.reconciliationLoading.set(true);
-    const formData = new FormData();
-    formData.append('excel', file);
-    this.http.post<{message: string}>('/api/reconciliation/upload', formData, this.authOptions()).subscribe({
-      next: (res) => {
-        this.notify(res.message);
-        (event.target as HTMLInputElement).value = '';
-        this.search.set('');
-        this.reconciliationDateFrom.set('');
-        this.reconciliationDateTo.set('');
-        this.reconciliationHeaderFilter.set(null);
-        this.reconciliationFolioFilter.set('');
-        this.reconciliationSeriesFilter.set('');
-        this.reconciliationClientFilter.set('');
-        this.reconciliationResultFilter.set('all');
-        this.reconciliationValidationFilter.set('all');
-        this.loadReconciliation();
-      },
-      error: error => {
-        this.reconciliationLoading.set(false);
-        (event.target as HTMLInputElement).value = '';
-        this.notify(this.errorMessage(error));
-      }
-    });
   }
 
   private authOptions() {
