@@ -536,7 +536,7 @@
                     </div>
                     }
 
-                    <button type="button" class="account-statement-download" (click)="downloadAccountStatement()" [disabled]="!accountStatementInvoices().length" [attr.aria-label]="language() === 'es' ? 'Exportar a Excel' : 'Export to Excel'" [attr.title]="language() === 'es' ? 'Exportar a Excel' : 'Export to Excel'">
+                    <button type="button" class="account-statement-download" (click)="downloadAccountStatement()" [disabled]="!canExportAccountStatement()" [attr.aria-label]="language() === 'es' ? 'Exportar a Excel' : 'Export to Excel'" [attr.title]="language() === 'es' ? 'Exportar a Excel' : 'Export to Excel'">
                       <svg class="excel-file-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                         <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2Z" fill="#187c4a"/>
                         <path d="M14.5 2v4.5a1 1 0 0 0 1 1H20" fill="none" stroke="#0f5c37" stroke-width="1" stroke-linejoin="round"/>

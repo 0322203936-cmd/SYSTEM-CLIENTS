@@ -5962,9 +5962,16 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     });
   }
 
+  /** En Movements tambien se puede exportar un cliente que ya no debe nada. */
+  canExportAccountStatement(): boolean {
+    return this.accountStatementInvoices().length > 0
+      || (this.accountStatementViewMode() === 'movements' && this.accountStatementMovementGroups().length > 0);
+  }
+
   async downloadAccountStatement() {
     const invoices = this.accountStatementInvoices();
-    if (!invoices.length) {
+    const movementGroups = this.accountStatementMovementGroups();
+    if (!invoices.length && !movementGroups.length) {
       this.notify(this.language() === 'es' ? 'No hay facturas para exportar.' : 'There are no invoices to export.');
       return;
     }
@@ -6229,9 +6236,57 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     wsSummary['!ref'] = XLSXStyle.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: s - 1, c: summaryCols - 1 } });
     wsSummary['!cols'] = [{ wch: 24 }, { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 15 }];
 
+    // Sheet 3: Movimientos (los mismos renglones que se ven en Movements)
+    const movementCols = 8;
+    const wsMovements: any = {};
+    const movementDates = movementGroups.flatMap(group => group.rows.map(row => row.date)).filter(Boolean).sort();
+    const movementStart = this.statementDateFrom() || movementDates[0] || periodStart;
+    let m = 0;
+    setCell(wsMovements, m, 0, this.statementHeaderCompany(), companyStyle); merge(wsMovements, m, 0, m, movementCols - 1); setRowHeight(wsMovements, m, 30); m++;
+    setCell(wsMovements, m, 0, isSpanish ? 'Movimientos por Cliente' : 'Customer Movements', titleStyle); merge(wsMovements, m, 0, m, movementCols - 1); setRowHeight(wsMovements, m, 18); m++;
+    setCell(wsMovements, m, 0, `${isSpanish ? 'Del' : 'From'} ${this.formatDate(movementStart)} ${isSpanish ? 'al' : 'to'} ${this.formatDate(periodEnd)}`, periodStyle); merge(wsMovements, m, 0, m, movementCols - 1); setRowHeight(wsMovements, m, 16); m++;
+    setRowHeight(wsMovements, m, 8); m++;
+    const movementHeaders = isSpanish
+      ? ['Fecha', 'Tipo', 'Documento', 'PO', 'Concepto', 'Cargos', 'Abonos', 'Saldo']
+      : ['Date', 'Type', 'Document', 'PO', 'Description', 'Charges', 'Payments', 'Balance'];
+    movementHeaders.forEach((header, c) => setCell(wsMovements, m, c, header, headerCellStyle));
+    setRowHeight(wsMovements, m, 22); m++;
+    const movementTypes = isSpanish
+      ? { opening: 'Saldo inicial', invoice: 'Factura', credit: 'Crédito', check: 'Cheque' }
+      : { opening: 'Opening balance', invoice: 'Invoice', credit: 'Credit', check: 'Check' };
+    for (const group of movementGroups) {
+      setCell(wsMovements, m, 0, `${isSpanish ? 'Cliente' : 'Customer'}: ${group.customerName}`, groupHeadingStyle);
+      merge(wsMovements, m, 0, m, movementCols - 1); setRowHeight(wsMovements, m, 20); m++;
+      group.rows.forEach((row, index) => {
+        const alt = index % 2 === 1;
+        const texts = [row.type === 'opening' ? '' : this.formatDate(row.date), movementTypes[row.type], row.document, row.poNumber, row.description];
+        texts.forEach((text, c) => setCell(wsMovements, m, c, text, bodyCellStyle(alt, 'left')));
+        setCell(wsMovements, m, 5, row.charge || '', bodyCellStyle(alt, 'right'), row.charge ? moneyFormat : undefined);
+        setCell(wsMovements, m, 6, row.payment || '', bodyCellStyle(alt, 'right'), row.payment ? moneyFormat : undefined);
+        setCell(wsMovements, m, 7, row.balance, row.balance < 0 ? creditMoneyStyle(alt) : bodyCellStyle(alt, 'right'), moneyFormat);
+        setRowHeight(wsMovements, m, 18); m++;
+      });
+      for (let c = 0; c <= 4; c++) {
+        setCell(wsMovements, m, c, c === 0 ? (isSpanish ? 'Totales del cliente' : 'Customer totals') : '', totalsLabelStyle);
+      }
+      merge(wsMovements, m, 0, m, 4);
+      setCell(wsMovements, m, 5, group.totalCharges, totalsMoneyStyle, moneyFormat);
+      setCell(wsMovements, m, 6, group.totalPayments, totalsMoneyStyle, moneyFormat);
+      setCell(wsMovements, m, 7, group.balance, group.balance < 0 ? totalsCreditStyle : totalsMoneyStyle, moneyFormat);
+      setRowHeight(wsMovements, m, 20); m++;
+    }
+    wsMovements['!ref'] = XLSXStyle.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: m - 1, c: movementCols - 1 } });
+    wsMovements['!cols'] = [{ wch: 13 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 26 }, { wch: 15 }, { wch: 15 }, { wch: 15 }];
+
     const workbook = XLSXStyle.utils.book_new();
-    XLSXStyle.utils.book_append_sheet(workbook, wsDetail, (isSpanish ? 'Estado de Cuenta' : 'Account Statement').slice(0, 31));
-    XLSXStyle.utils.book_append_sheet(workbook, wsSummary, (isSpanish ? 'Resumen' : 'Summary').slice(0, 31));
+    // Sin facturas con saldo, las dos primeras hojas saldrian vacias.
+    if (invoices.length) {
+      XLSXStyle.utils.book_append_sheet(workbook, wsDetail, (isSpanish ? 'Estado de Cuenta' : 'Account Statement').slice(0, 31));
+      XLSXStyle.utils.book_append_sheet(workbook, wsSummary, (isSpanish ? 'Resumen' : 'Summary').slice(0, 31));
+    }
+    if (movementGroups.length) {
+      XLSXStyle.utils.book_append_sheet(workbook, wsMovements, isSpanish ? 'Movimientos' : 'Movements');
+    }
 
     const fileCustomer = selectedCustomers.length
       ? selectedCustomers.join('-')
