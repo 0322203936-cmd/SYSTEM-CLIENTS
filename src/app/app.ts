@@ -76,6 +76,23 @@ interface AuthResponse {
   user: UserProfile;
 }
 
+// Crear un Intl.NumberFormat / DateTimeFormat es costoso y las tablas lo piden por celda en cada
+// ciclo de Angular: se crea uno por idioma y formato, y se reutiliza.
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = locale + JSON.stringify(options);
+  let format = numberFormats.get(key);
+  if (!format) numberFormats.set(key, format = new Intl.NumberFormat(locale, options));
+  return format;
+}
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = locale + JSON.stringify(options);
+  let format = dateFormats.get(key);
+  if (!format) dateFormats.set(key, format = new Intl.DateTimeFormat(locale, options));
+  return format;
+}
+
 const LOGIN_COPY = {
   en: {
     brand: 'Billing', portal: 'Client portal', tagline: 'Simple. Secure. Always available.',
@@ -4903,18 +4920,18 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   formatMoney(value: number) {
-    return new Intl.NumberFormat(this.language() === 'en' ? 'en-US' : 'es-MX', { style: 'currency', currency: 'USD' }).format(value);
+    return numberFormat(this.language() === 'en' ? 'en-US' : 'es-MX', { style: 'currency', currency: 'USD' }).format(value);
   }
 
   formatCompactMoney(value: number) {
     const currency = this.language() === 'en' ? 'en-US' : 'es-MX';
-    if (Math.abs(value) >= 1_000_000) return new Intl.NumberFormat(currency, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(value);
-    if (Math.abs(value) >= 1_000) return new Intl.NumberFormat(currency, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 0 }).format(value);
+    if (Math.abs(value) >= 1_000_000) return numberFormat(currency, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(value);
+    if (Math.abs(value) >= 1_000) return numberFormat(currency, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 0 }).format(value);
     return this.formatMoney(value);
   }
 
   formatDate(value: string) {
-    return new Intl.DateTimeFormat(this.language() === 'en' ? 'en-US' : 'es-MX', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
+    return dateFormat(this.language() === 'en' ? 'en-US' : 'es-MX', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
   }
 
   initials(name: string) { return name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase(); }
