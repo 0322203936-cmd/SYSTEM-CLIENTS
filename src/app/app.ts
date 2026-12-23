@@ -8,15 +8,16 @@ import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer, SafeHtml, SafeResourceUrl } from '@angular/platform-browser';
 import { SVGIconModule } from '@progress/kendo-angular-icons';
 import { companyTemplateKey, clientTemplateKey, findClientTemplate } from './email-template-keys';
-import { firstValueFrom } from 'rxjs';
+import { finalize, firstValueFrom } from 'rxjs';
 import { buildBulkSendRows, bulkSendSummary, BulkSendInvoice, BulkSendRow } from './bulk-send';
 import { buildBulkStatementRows, bulkStatementSummary, bulkStatementQueue, BulkStatementGroup, BulkStatementRow } from './bulk-statement';
 import { shouldUseWalmexCache } from './walmex-cache-policy.mjs';
 import { visibleStatementCompanies } from './statement-company-policy.mjs';
 import { accountStatementInvoiceBalance } from './account-statement-balance.mjs';
+import { MARKETING_DESIGNS, marketingEmailHtml, type MarketingDesign } from './marketing-email.mjs';
 import { getPortalStartupView } from './portal-startup-view.mjs';
 import { clipboardTextIcon, documentManagerIcon, dollarIcon, fileReportIcon, gearIcon, globeOutlineIcon, layout2By2Icon, userOutlineIcon } from '@progress/kendo-svg-icons';
 import { FaIconComponent } from '@fortawesome/angular-fontawesome';
@@ -628,10 +629,18 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   reportCustomerFilter = signal<string[]>([]);
   marketingRecipients = signal<{ email: string; client: string; bounced: boolean }[]>([]);
   marketingSelectedRecipients = signal<string[]>([]);
-  marketingSubject = signal('Your Pacifica Farms documents are available');
-  marketingBody = signal('You can sign in with this same email address to view your invoices, receiving documents, and account statements.');
+  // En diciembre abre con el diseno navideno; el resto del ano, con el del portal.
+  marketingDesign = signal<MarketingDesign>(new Date().getMonth() === 11 ? 'christmas' : 'portal');
+  marketingSubject = signal(MARKETING_DESIGNS[this.marketingDesign()].subject);
+  marketingTitle = signal(MARKETING_DESIGNS[this.marketingDesign()].title);
+  marketingBody = signal(MARKETING_DESIGNS[this.marketingDesign()].body);
+  marketingPreview = computed<SafeHtml>(() => this.sanitizer.bypassSecurityTrustHtml(marketingEmailHtml({
+    design: this.marketingDesign(), title: this.marketingTitle(), body: this.marketingBody(),
+    portalUrl: window.location.origin,
+  })));
   marketingSender = signal('AR@Pacifica-farms.com');
   marketingLoading = signal(false);
+  marketingResult = signal('');
   checksSubTab = signal<'register' | 'report'>('register');
   checks = signal<CheckRecord[]>([]);
   checksDateFrom = signal('');
@@ -2537,7 +2546,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     this.marketingLoading.set(true);
     this.http.get<{ recipients: { email: string; client: string; bounced: boolean }[] }>('/api/marketing/recipients', this.authOptions()).subscribe({
       next: response => this.marketingRecipients.set(response.recipients || []),
-      error: error => this.notify(this.errorMessage(error)),
+      error: error => { this.notify(this.errorMessage(error)); this.marketingLoading.set(false); },
       complete: () => this.marketingLoading.set(false)
     });
   }
@@ -2553,27 +2562,90 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
 
   clearMarketingRecipients() { this.marketingSelectedRecipients.set([]); }
 
-  saveMarketingDraft() {
-    const recipients = this.marketingSelectedRecipients();
-    if (!recipients.length) { this.notify('Selecciona al menos un destinatario.'); return; }
-    this.marketingLoading.set(true);
-    this.http.post('/api/marketing/campaigns', { subject: this.marketingSubject(), bodyHtml: this.marketingBody(), recipients }, this.authOptions()).subscribe({
-      next: () => this.notify('Borrador guardado. No se envió ningún correo.'),
-      error: error => this.notify(this.errorMessage(error)),
-      complete: () => this.marketingLoading.set(false)
-    });
+  /** Cambia el diseno y sus textos, sin pisar lo que el usuario ya escribio. */
+  setMarketingDesign(design: MarketingDesign) {
+    const previous = MARKETING_DESIGNS[this.marketingDesign()];
+    const next = MARKETING_DESIGNS[design];
+    if (this.marketingSubject() === previous.subject) this.marketingSubject.set(next.subject);
+    if (this.marketingTitle() === previous.title) this.marketingTitle.set(next.title);
+    if (this.marketingBody() === previous.body) this.marketingBody.set(next.body);
+    this.marketingDesign.set(design);
   }
 
-  sendMarketing() {
+  private marketingMessage() {
+    return { design: this.marketingDesign(), title: this.marketingTitle().trim(), subject: this.marketingSubject().trim(), bodyHtml: this.marketingBody(), sender: this.marketingSender() };
+  }
+
+  saveMarketingDraft() {
+    const isSpanish = this.language() === 'es';
     const recipients = this.marketingSelectedRecipients();
-    if (!recipients.length) { this.notify('Selecciona al menos un destinatario.'); return; }
-    if (!window.confirm(`Se enviará el mensaje a ${recipients.length} destinatario(s). ¿Continuar?`)) return;
+    if (!recipients.length) { this.notify(isSpanish ? 'Selecciona al menos un destinatario.' : 'Select at least one recipient.'); return; }
     this.marketingLoading.set(true);
-    this.http.post<{ sent: number }>('/api/marketing/send', { subject: this.marketingSubject(), bodyHtml: this.marketingBody(), recipients, sender: this.marketingSender() }, this.authOptions()).subscribe({
-      next: response => this.notify(`Mensaje enviado a ${response.sent} destinatario(s).`),
-      error: error => this.notify(this.errorMessage(error)),
-      complete: () => this.marketingLoading.set(false)
-    });
+    this.http.post('/api/marketing/campaigns', { ...this.marketingMessage(), recipients }, this.authOptions())
+      .pipe(finalize(() => this.marketingLoading.set(false)))
+      .subscribe({
+        next: () => this.notify(isSpanish ? 'Borrador guardado. No se envió ningún correo.' : 'Draft saved. No email was sent.'),
+        error: error => this.notify(this.errorMessage(error)),
+      });
+  }
+
+  /** Manda el correo solo al usuario que esta en sesion. */
+  sendMarketingTest() {
+    const own = String(this.user()?.email || '').trim().toLowerCase();
+    this.marketingLoading.set(true);
+    this.http.post<{ to: string }>('/api/marketing/send', { ...this.marketingMessage(), recipients: [own], test: true }, this.authOptions())
+      .pipe(finalize(() => this.marketingLoading.set(false)))
+      .subscribe({
+        next: response => this.notify((this.language() === 'es' ? 'Prueba enviada a ' : 'Test sent to ') + response.to),
+        error: error => this.notify(this.errorMessage(error)),
+      });
+  }
+
+  /** Repetir un envio que fallo reutiliza la campana, y el servidor omite a quienes ya les llego. */
+  private marketingCampaignId(signature: string): number {
+    try {
+      const pending = JSON.parse(localStorage.getItem('fc-marketing-pending') || 'null');
+      if (pending?.signature === signature && Number(pending.id)) return Number(pending.id);
+    } catch { /* ignore invalid cache */ }
+    const id = Date.now();
+    localStorage.setItem('fc-marketing-pending', JSON.stringify({ id, signature }));
+    return id;
+  }
+
+  async sendMarketing() {
+    if (this.marketingLoading()) return;
+    const isSpanish = this.language() === 'es';
+    const recipients = this.marketingSelectedRecipients();
+    if (!recipients.length) { this.notify(isSpanish ? 'Selecciona al menos un destinatario.' : 'Select at least one recipient.'); return; }
+    const message = this.marketingMessage();
+    if (!window.confirm(isSpanish
+      ? `Se enviará "${message.subject}" a ${recipients.length} destinatario(s). ¿Continuar?`
+      : `"${message.subject}" will be sent to ${recipients.length} recipient(s). Continue?`)) return;
+    this.marketingLoading.set(true);
+    const campaignId = this.marketingCampaignId(JSON.stringify(message));
+    let delivered = 0;
+    try {
+      // Por partes: cada correo usa varias llamadas y el servidor tiene un tope por solicitud.
+      for (let start = 0; start < recipients.length; start += 10) {
+        const part = recipients.slice(start, start + 10);
+        const result = await firstValueFrom(this.http.post<{ sent: number; skipped: number; failed: { email: string; message: string }[] }>(
+          '/api/marketing/send', { ...message, campaignId, recipients: part }, this.authOptions()));
+        const failed = new Set(result.failed.map(item => item.email));
+        delivered += part.length - failed.size;
+        // Quien ya lo recibio se desmarca; quedan marcados solo los que faltan.
+        this.marketingSelectedRecipients.update(selected => selected.filter(email => !part.includes(email) || failed.has(email)));
+        if (failed.size === part.length) throw new Error(result.failed[0].message);
+      }
+    } catch (error: any) {
+      this.notify(error?.status !== undefined ? this.errorMessage(error) : String(error?.message || error));
+    } finally {
+      this.marketingLoading.set(false);
+    }
+    const missing = this.marketingSelectedRecipients().length;
+    if (!missing) localStorage.removeItem('fc-marketing-pending');
+    this.marketingResult.set(missing
+      ? (isSpanish ? `Enviado a ${delivered}. Faltan ${missing}, que siguen marcados: presiona Enviar otra vez para mandarlo solo a ellos.` : `Sent to ${delivered}. ${missing} remain selected: press Send again to deliver only to them.`)
+      : (isSpanish ? `Enviado a ${delivered} destinatario(s).` : `Sent to ${delivered} recipient(s).`));
   }
 
   toggleCreditCustomerFilter(event: MouseEvent) {

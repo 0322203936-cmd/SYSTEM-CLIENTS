@@ -19,6 +19,8 @@ import { matchStatementRows } from '../server/statement-matcher.mjs';
 import { shouldSaveEmailTemplate } from '../server/email-template-save.mjs';
 import { summarizeEmailTemplate } from '../server/email-template-payload.mjs';
 import { publicEmailStatus } from '../server/email-status.mjs';
+import { deliverCampaign } from '../server/marketing-send.mjs';
+import { MARKETING_DESIGNS, marketingEmailHtml } from '../src/app/marketing-email.mjs';
 import { parseInvoicePagination, pageRows } from '../server/invoice-pagination.mjs';
 import { projectReconciliationInvoice } from '../server/reconciliation-payload.mjs';
 import { buildReconciliationSnapshot, reconciliationCache, usableReconciliationSnapshot } from '../server/reconciliation-cache.mjs';
@@ -1505,7 +1507,7 @@ async function handleDirectApi(request, env) {
     const subject = String(body?.subject || '').trim();
     if (!subject || !recipients.length) return json({ message: 'Captura asunto y al menos un destinatario.' }, 400);
     const campaigns = await collection(sql, 'marketingCampaigns');
-    const campaign = { id: Date.now(), subject, bodyHtml: String(body?.bodyHtml || ''), recipients, status: 'draft', createdAt: new Date().toISOString(), createdBy: user.email || '' };
+    const campaign = { id: Date.now(), subject, title: String(body?.title || '').trim(), design: String(body?.design || 'portal'), bodyHtml: String(body?.bodyHtml || ''), recipients, status: 'draft', createdAt: new Date().toISOString(), createdBy: user.email || '' };
     await saveRecord(sql, 'marketingCampaigns', campaign.id, campaign, campaigns.length);
     return json({ campaign }, 201);
   }
@@ -1521,20 +1523,38 @@ async function handleDirectApi(request, env) {
     const subject = String(body?.subject || '').trim();
     if (!subject || !recipients.length) return json({ message: 'Captura asunto y al menos un destinatario.' }, 400);
     const bodyText = String(body?.bodyHtml || '').trim();
-    const escapeHtml = value => String(value || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    const design = Object.hasOwn(MARKETING_DESIGNS, body?.design) ? body.design : 'portal';
+    const title = String(body?.title || '').trim();
     const portalUrl = 'https://pacifica-farms-portal.pacifica-clients.workers.dev';
-    const safeBody = escapeHtml(bodyText).replaceAll('\n', '<br>');
-    const logoUrl = `${portalUrl}/pacifica-farms-marketing-logo.png`;
-    const html = `<!doctype html><html><body style="margin:0;background:#eef3f1;font-family:Arial,Segoe UI,sans-serif;color:#18324a"><div style="width:100%;margin:0;padding:0"><div style="background:#074c73;padding:22px 5%;color:#fff;border-top:6px solid #e9ad3d"><table role="presentation" width="100%"><tr><td><img src="${logoUrl}" alt="Pacifica Farms" width="150" style="display:block;max-width:150px;height:auto"></td><td align="right" style="font-size:11px;color:#f8ce62;letter-spacing:1px">CLIENT PORTAL</td></tr></table><div style="height:1px;background:rgba(255,255,255,.3);margin:18px 0"></div><p style="margin:0 0 8px;color:#f8ce62;font-size:12px;font-weight:bold;letter-spacing:1px">PACIFICA FARMS</p><h1 style="margin:0;font-size:25px;line-height:1.2;color:#fff">Your documents are available</h1><p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#f4fbf8">${safeBody}</p></div><div style="background:#fff;padding:22px 5%"><h2 style="margin:0 0 6px;color:#074c73;font-size:18px">Everything in one place</h2><p style="margin:0 0 16px;color:#5c7180;font-size:13px">Access your documents quickly and securely.</p><div style="background:#eef7f1;border-radius:12px;padding:14px;margin-bottom:10px"><strong style="color:#18324a">▣ &nbsp; Invoices</strong><br><span style="font-size:12px;color:#607482">View and download your invoices.</span></div><div style="background:#fff7df;border-radius:12px;padding:14px;margin-bottom:20px"><strong style="color:#18324a">▧ &nbsp; Receiving Documents</strong><br><span style="font-size:12px;color:#607482">Review your receiving documents.</span></div><div style="background:#074c73;border-radius:12px;padding:18px;text-align:center"><h2 style="margin:0 0 5px;color:#fff;font-size:17px">Sign in to your portal</h2><p style="margin:0 0 15px;color:#d9f1e9;font-size:12px">Your information is always available.</p><a href="${portalUrl}" style="display:block;background:#f8c744;color:#18324a;text-decoration:none;border-radius:7px;padding:13px 10px;font-weight:bold;font-size:13px">ACCESS MY PORTAL&nbsp; ↗</a></div></div><div style="background:#fff;border-top:1px solid #d9e3df;padding:18px 5%;text-align:center;color:#5c7180;font-size:12px"><strong style="color:#18324a">Pacifica Farms | Customer Support</strong><br><span style="display:block;margin-top:8px">Thank you for trusting us.</span><span style="display:block;margin-top:8px;font-size:10px;color:#8a9aa4">This is an informational notification.</span></div></div></body></html>`;
+    const html = marketingEmailHtml({ design, title, body: bodyText, portalUrl });
     // Privacy: Marketing must deliver one independent message per recipient;
     // never place the full campaign list in a shared To header.
-    for (const recipient of recipients) {
-      await sendGraphMail(env, { to: [recipient], cc: [], subject, html, from: sender });
+    const send = recipient => sendGraphMail(env, { to: [recipient], cc: [], subject, html, from: sender });
+    // La prueba llega solo a quien la pide y no cuenta como campana.
+    if (body?.test) {
+      const own = String(user.email || '').trim().toLowerCase();
+      if (!own.includes('@')) return json({ message: 'Tu usuario no tiene un correo para recibir la prueba.' }, 400);
+      try { await send(own); } catch (error) { return json({ message: error?.message || 'No se pudo enviar la prueba.' }, 502); }
+      return json({ sent: 1, test: true, to: own });
     }
-    const campaigns = await collection(sql, 'marketingCampaigns');
-    const campaign = { id: Date.now(), subject, bodyHtml: bodyText, recipients, sender, status: 'sent', sentAt: new Date().toISOString(), createdBy: user.email || '' };
-    await saveRecord(sql, 'marketingCampaigns', campaign.id, campaign, campaigns.length);
-    return json({ sent: recipients.length, campaign });
+    const campaignId = Number(body?.campaignId) || Date.now();
+    const stored = await recordByKey(sql, 'marketingCampaigns', campaignId);
+    const previous = stored?.record || null;
+    if (previous && (previous.status === 'draft' || previous.subject !== subject)) return json({ message: 'La campaña no coincide con la que se empezó a enviar.' }, 409);
+    const position = previous ? null : (await collection(sql, 'marketingCampaigns')).length;
+    const campaign = {
+      ...(previous || { id: campaignId, createdBy: user.email || '' }),
+      subject, title, design, bodyHtml: bodyText, sender, status: 'sending',
+      recipients: [...new Set([...(previous?.recipients || []), ...recipients])],
+      sentTo: previous?.sentTo || [],
+    };
+    const save = record => saveRecord(sql, 'marketingCampaigns', campaignId, record, position);
+    await save(campaign);
+    const result = await deliverCampaign({ campaign, recipients, send, save });
+    campaign.status = campaign.sentTo.length === campaign.recipients.length ? 'sent' : 'partial';
+    campaign.sentAt = new Date().toISOString();
+    await save(campaign);
+    return json({ ...result, campaignId });
   }
 
   // Actividad del portal: quien entra y quien todavia no. Devuelve el resumen

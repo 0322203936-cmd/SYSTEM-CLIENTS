@@ -4373,7 +4373,16 @@ table td { vertical-align: middle; }
 .marketing-send-row { justify-content:flex-end; color:#526675; font-size:.75rem; }
 .marketing-send-row span { margin-right:auto; }
 .marketing-note { margin:0; color:#526675; font-size:.75rem; }
-.marketing-table-wrap { overflow:auto; border:1px solid #d8e2e7; }
+.marketing-editor { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1rem; }
+.marketing-compose { align-content:start; }
+.marketing-compose select { border:1px solid #c7d4dc; border-radius:4px; padding:.6rem; font:inherit; background:#fff; }
+.marketing-compose button,.marketing-actions button { border-width:1px; border-style:solid; border-radius:4px; padding:.5rem .85rem; font-size:.8rem; }
+.marketing-result { margin:0; padding:.6rem .75rem; border-left:3px solid #e9ad3d; background:#fff; color:#29435b; font-size:.8rem; }
+.marketing-preview { display:flex; flex-direction:column; gap:.35rem; min-height:560px; color:#244b6d; font-size:.75rem; font-weight:700; }
+.marketing-preview iframe { flex:1; width:100%; border:1px solid #d8e2e7; border-radius:6px; background:#eef3f1; }
+@media (max-width:1100px) { .marketing-editor { grid-template-columns:minmax(0,1fr); } }
+.marketing-editor,.marketing-page .activity-head { flex:none; }
+.marketing-table-wrap { flex:none; max-height:440px; overflow:auto; border:1px solid #d8e2e7; }
 .marketing-table { width:100%; border-collapse:collapse; color:#29435b; font-size:.78rem; }
 .marketing-table th,.marketing-table td { padding:.65rem .75rem; border-bottom:1px solid #e8edf0; text-align:left; }
 .marketing-table th { background:#056b76; color:#fff; }
