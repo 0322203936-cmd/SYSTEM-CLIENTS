@@ -1088,11 +1088,12 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   });
 
   dashboardChartMonthly = computed(() => {
-    const months = Array.from({ length: 12 }, () => ({ count: 0, invoiced: 0, collected: 0 }));
+    const months = Array.from({ length: 12 }, () => ({ count: 0, invoiced: 0, collected: 0, paid: 0 }));
     this.dashboardFilteredRows().forEach(row => {
       months[row.monthIndex].count += row.count;
       months[row.monthIndex].invoiced += row.amount;
       months[row.monthIndex].collected += row.collected;
+      months[row.monthIndex].paid += Math.max(0, row.amount - row.collected);
     });
     return months;
   });
@@ -1115,7 +1116,7 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
   }
 
   dashboardFallbackCollectedPath() {
-    return this.dashboardFallbackPath(this.dashboardChartMonthly().map(month => month.collected));
+    return this.dashboardFallbackPath(this.dashboardChartMonthly().map(month => month.paid));
   }
 
   dashboardFallbackAreaFill() {
@@ -1134,37 +1135,37 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     const monthly = this.dashboardChartMonthly();
     const labels = monthly.map((_, index) => this.dashboardMonthName(index).slice(0, 3));
     const invoicedLabel = this.language() === 'es' ? 'Facturado' : 'Invoiced';
-    const outstandingBalanceLabel = this.language() === 'es' ? 'Saldo pendiente' : 'Outstanding Balance';
+    const paymentsLabel = this.language() === 'es' ? 'Pagos' : 'Payments';
     const data = {
       labels,
       datasets: [
         {
           label: invoicedLabel,
           data: monthly.map(month => month.invoiced),
-          borderColor: '#087f8c',
-          backgroundColor: 'rgba(8, 127, 140, 0.14)',
+          borderColor: '#3b82c4',
+          backgroundColor: 'rgba(59, 130, 196, 0.12)',
           pointBackgroundColor: '#fff',
-          pointBorderColor: '#087f8c',
+          pointBorderColor: '#3b82c4',
           pointBorderWidth: 2,
           pointRadius: 3,
           pointHoverRadius: 5,
           borderWidth: 2.5,
-          tension: 0.35,
+          tension: 0,
           fill: true
         },
         {
-          label: outstandingBalanceLabel,
-          data: monthly.map(month => month.collected),
-          borderColor: '#d49a2f',
-          backgroundColor: 'rgba(212, 154, 47, 0.05)',
+          label: paymentsLabel,
+          data: monthly.map(month => month.paid),
+          borderColor: '#22b75b',
+          backgroundColor: 'rgba(34, 183, 91, 0.10)',
           pointBackgroundColor: '#fff',
-          pointBorderColor: '#d49a2f',
+          pointBorderColor: '#22b75b',
           pointBorderWidth: 2,
           pointRadius: 3,
           pointHoverRadius: 5,
-          borderWidth: 2,
-          tension: 0.35,
-          fill: false
+          borderWidth: 2.25,
+          tension: 0,
+          fill: true
         }
       ]
     };

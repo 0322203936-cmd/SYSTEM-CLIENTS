@@ -1355,27 +1355,29 @@ table td { vertical-align: middle; }
 
 /* In-page PDF preview */
 .pdf-viewer-backdrop { position: fixed; z-index: 4200; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(11 28 38 / .74); backdrop-filter: blur(4px); animation: pdf-viewer-fade .16s ease-out; }
-.pdf-viewer-dialog { display: flex; width: min(1180px, 96vw); height: min(880px, 94vh); min-height: 520px; flex-direction: column; overflow: hidden; border: 1px solid rgb(255 255 255 / .32); border-radius: 12px; background: #f4f7f8; box-shadow: 0 30px 90px rgb(0 0 0 / .42); animation: pdf-viewer-rise .2s ease-out; }
-.pdf-viewer-header { display: flex; min-height: 74px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 1rem; padding: .72rem .85rem .72rem 1rem; border-bottom: 1px solid #d7e1e6; background: #fff; }
-.pdf-viewer-heading { display: flex; min-width: 0; align-items: center; gap: .75rem; }
+.pdf-viewer-dialog { display: flex; width: min(1180px, 96vw); height: min(880px, 94vh); min-height: 520px; flex-direction: column; overflow: hidden; border: 1px solid rgb(255 255 255 / .32); border-radius: 4px; background: #f4f7f8; box-shadow: 0 30px 90px rgb(0 0 0 / .42); animation: pdf-viewer-rise .2s ease-out; }
+.pdf-viewer-header { display: flex; min-height: 56px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: .75rem; padding: .42rem .65rem .42rem .8rem; border-bottom: 1px solid #d7e1e6; background: #fff; }
+.pdf-viewer-heading { display: flex; min-width: 0; align-items: center; gap: .5rem; }
 .pdf-viewer-document-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: #e8f5f3; color: #087580; }
 .pdf-viewer-document-icon mat-icon { width: 22px; height: 22px; font-size: 22px; }
 .pdf-viewer-heading > div:last-child { min-width: 0; }
 .pdf-viewer-heading span { display: block; margin-bottom: .08rem; color: #16818a; font-size: .54rem; font-weight: 800; letter-spacing: .11em; }
-.pdf-viewer-heading h2 { overflow: hidden; margin: 0; color: #143c54; font-size: .9rem; font-weight: 700; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.pdf-viewer-heading p { overflow: hidden; margin: .12rem 0 0; color: #7a8d99; font-size: .63rem; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-viewer-heading h2 { overflow: hidden; margin: 0; color: #143c54; font-size: .78rem; font-weight: 650; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-viewer-heading p { overflow: hidden; margin: .08rem 0 0; color: #7a8d99; font-size: .58rem; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-viewer-actions { display: flex; flex: 0 0 auto; align-items: center; gap: .4rem; }
-.pdf-viewer-actions button { display: inline-flex; height: 36px; align-items: center; justify-content: center; gap: .35rem; border-radius: 6px; padding: 0 .8rem; font: 700 .66rem "Nunito Sans", sans-serif; transition: .15s ease; }
+.pdf-viewer-toolgroup { display: inline-flex; overflow: hidden; border: 1px solid #076d7a; border-radius: 3px; background: #087783; }
+.pdf-viewer-actions button { display: inline-flex; height: 30px; align-items: center; justify-content: center; gap: .3rem; border-radius: 4px; padding: 0 .62rem; font: 650 .59rem "Nunito Sans", sans-serif; transition: .15s ease; }
+.pdf-viewer-toolgroup button { border: 0; border-radius: 0; }
+.pdf-viewer-toolgroup button + button { border-left: 1px solid rgb(255 255 255 / .35); }
 .pdf-viewer-actions button:hover { transform: translateY(-1px); }
-.pdf-viewer-actions button mat-icon { width: 17px; height: 17px; font-size: 17px; }
-.pdf-viewer-download { border: 1px solid #b9d5d7; background: #fff; color: #116b75; }
-.pdf-viewer-download:hover { background: #f0faf9; }
-.pdf-viewer-print { border: 1px solid #087783; background: #087783; color: #fff; box-shadow: 0 4px 10px rgb(8 119 131 / .18); }
-.pdf-viewer-print:hover { background: #05646f; }
-.pdf-viewer-actions .pdf-viewer-close { width: 36px; padding: 0; border: 0; background: #eef2f4; color: #6d808d; }
+.pdf-viewer-actions button mat-icon { width: 15px; height: 15px; font-size: 15px; }
+.pdf-viewer-download { background: #087783; color: #fff; }
+.pdf-viewer-download:hover, .pdf-viewer-print:hover { background: #05646f; }
+.pdf-viewer-print { background: #087783; color: #fff; }
+.pdf-viewer-actions .pdf-viewer-close { width: 30px; padding: 0; border: 0; background: #eef2f4; color: #6d808d; }
 .pdf-viewer-close:hover { background: #e3e9ed !important; color: #173e55; }
 .pdf-viewer-stage { position: relative; min-height: 0; flex: 1; overflow: auto; padding: .65rem; background: linear-gradient(135deg, #dce4e8 0%, #cfd9de 100%); }
-.pdf-viewer-stage iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 5px; background: #fff; box-shadow: 0 3px 18px rgb(29 50 62 / .18); }
+.pdf-viewer-stage iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 2px; background: #fff; box-shadow: 0 3px 18px rgb(29 50 62 / .18); }
 .pdf-viewer-loading { position: absolute; z-index: 2; inset: .65rem; display: flex; align-items: center; justify-content: center; gap: .5rem; border-radius: 5px; background: #f8fafb; color: #607986; font-size: .72rem; }
 .pdf-viewer-loading mat-icon { width: 20px; height: 20px; font-size: 20px; color: #0d7c84; animation: pdf-viewer-pulse 1s ease-in-out infinite; }
 .pdf-viewer-error { display: flex; min-height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: .55rem; border-radius: 5px; background: #fff; color: #6f818d; font-size: .72rem; }
@@ -1862,15 +1864,28 @@ table td { vertical-align: middle; }
 /* ═══ DASHBOARD: Resumen de transacciones ═══ */
 .dash-summary-card {
   margin-top: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  max-height: none;
+  display: block;
+}
+.dash-summary-head, .dash-chart-card, .dash-table-card {
   background: #fff;
   border: 1px solid #dfe3e7;
   border-radius: 3px;
-  box-shadow: 0 1px 3px rgba(20,45,34,.05);
-  overflow: hidden;
-  max-height: calc(100vh - 130px);
-  display: flex;
-  flex-direction: column;
+  box-shadow: 0 1px 2px rgba(20,45,34,.04);
 }
+.dash-chart-card, .dash-table-card { overflow:hidden; margin-bottom:14px; }
+.dash-table-card { display:flex; flex-direction:column; max-height: min(400px, 42vh); }
+.dash-table-card .dash-table-wrap { flex:1 1 auto; min-height:60px; overflow:auto; }
+.dash-table-card .dash-card-heading, .dash-table-card .dash-toolbar, .dash-table-card .dash-total-footer { flex-shrink:0; }
+.dash-card-heading { padding:.72rem 1.2rem .2rem; color:#364957; font-size:.78rem; font-weight:700; }
+.dash-chart-card .dash-chart-wrap { padding:.45rem 1.2rem .75rem; }
+.dash-table-card .dash-toolbar { border-top:1px solid #edf0f2; }
+.dash-table-card .dash-total-footer { border-top:1px solid #c7d0d7; }
 .dash-summary-head, .dash-chart-wrap { flex-shrink: 0; }
 .dash-table-wrap { flex: 1; overflow-y: auto; min-height: 0; }
 .dash-table-wrap::-webkit-scrollbar { width: 10px; }
@@ -4299,6 +4314,10 @@ table td { vertical-align: middle; }
 .portal-shell .portal-topbar-title strong { font-family: The Seasons,Georgia,Times New Roman,serif; color: var(--pf-navy); }
 .portal-shell .portal-content :is(.support-inbox-page, .credit-report-page, .checks-page, .account-statement-page, .activity-page, .as-page, .cd-page, .ol-page, .reconciliation-page, .preferences-page, .account-settings-page, .sync-settings-page) { background-color: transparent !important; color: var(--pf-navy); }
 .portal-shell .portal-content :is([class$=-card], [class$=-panel]) { border-color: var(--pf-border) !important; background-color: var(--pf-surface) !important; color: var(--pf-navy); box-shadow: 0 4px 16px #074c7312; }
+.portal-shell .portal-content .dash-summary-card { display: flex; flex-direction: column; gap: 0; padding-bottom: 0; background: #faf2e5 !important; border: 0 !important; box-shadow: none; }
+.portal-shell .portal-content .dash-summary-card > .dash-chart-card,
+.portal-shell .portal-content .dash-summary-card > .dash-table-card { margin-bottom: 0; }
+.portal-shell .portal-content .dash-summary-card > .dash-separator { display: block; flex: 0 0 14px; width: 100%; height: 14px; background: #faf2e5 !important; }
 .portal-shell .portal-content :is(.portal-table-shell, .invoice-table-shell, .reconciliation-table-shell, .reconciliation-table-shell-new, .credit-reconciliation-table-shell, .checks-table-shell, .support-inbox-table-shell, .account-statement-table-shell) { border-color: var(--pf-border); background-color: var(--pf-surface); }
 .portal-shell .portal-content :is(.portal-table, .client-invoice-table, .reconciliation-table, .reconciliation-table-new, .credit-reconciliation-table, .checks-table, .support-inbox-table, .account-statement-aging-table, .account-statement-summary-table, .dash-table, .as-table) thead th { border-color: #faf2e542 !important; background: var(--pf-teal) !important; color: var(--pf-cream) !important; font-family: Lora,Georgia,serif; }
 .portal-shell .portal-content :is(.portal-table, .client-invoice-table, .reconciliation-table, .reconciliation-table-new, .credit-reconciliation-table, .checks-table, .support-inbox-table, .account-statement-aging-table, .account-statement-summary-table, .dash-table, .as-table) tbody td { border-color: #eee5d7; }
@@ -4386,3 +4405,20 @@ table td { vertical-align: middle; }
 .marketing-table { width:100%; border-collapse:collapse; color:#29435b; font-size:.78rem; }
 .marketing-table th,.marketing-table td { padding:.65rem .75rem; border-bottom:1px solid #e8edf0; text-align:left; }
 .marketing-table th { background:#056b76; color:#fff; }
+
+/* Dashboard: separación visible entre los paneles, estilo ERP compacto. */
+.portal-shell .portal-content.dashboard-active .dash-summary-card {
+  background: #eee2cf !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.portal-shell .portal-content.dashboard-active .dash-summary-head,
+.portal-shell .portal-content.dashboard-active .dash-chart-card,
+.portal-shell .portal-content.dashboard-active .dash-table-card {
+  background: #ffffff !important;
+  border: 1px solid #ded5c8 !important;
+  box-shadow: 0 1px 3px rgba(25, 38, 45, .08) !important;
+}
+.portal-shell .portal-content.dashboard-active .dash-separator {
+  background: #eee2cf !important;
+}

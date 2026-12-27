@@ -1193,20 +1193,22 @@
               </select>
             </div>
 
+            <div class="dash-chart-card">
+              <div class="dash-card-heading">{{ language() === 'es' ? 'Facturas y pagos' : 'Invoices and payments' }}</div>
             <!-- Gráfico Chart.js: facturado vs. cobrado -->
             <div class="dash-chart-wrap">
               <div class="dash-chart-plot" #dashChartPlot
                    (mousemove)="onDashboardMove($event, dashChartPlot)"
                    (mouseleave)="dashboardHoverIndex.set(null)">
-                <canvas #dashboardChartCanvas id="dashboard-chart-canvas" class="dash-chart-canvas" width="1200" height="292" role="img" [attr.aria-label]="language() === 'es' ? 'Gráfico de facturación y cobros por mes' : 'Monthly invoiced and collected chart'"></canvas>
+                <canvas #dashboardChartCanvas id="dashboard-chart-canvas" class="dash-chart-canvas" width="1200" height="292" role="img" [attr.aria-label]="language() === 'es' ? 'Gráfico mensual de facturas y pagos' : 'Monthly invoices and payments chart'"></canvas>
                 @if (!dashboardChartReady()) {
                   <svg class="dash-chart-fallback" viewBox="0 0 1200 292" preserveAspectRatio="none" aria-hidden="true">
                     @for (g of [0,1,2,3,4]; track g) {
                       <line x1="42" x2="1180" [attr.y1]="18 + g * 58" [attr.y2]="18 + g * 58" stroke="#edf1f0" stroke-width="1"/>
                     }
-                    <path [attr.d]="dashboardFallbackAreaFill()" fill="rgba(8, 127, 140, .14)"/>
-                    <path [attr.d]="dashboardFallbackAreaPath()" fill="none" stroke="#087f8c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-                    <path [attr.d]="dashboardFallbackCollectedPath()" fill="none" stroke="#d49a2f" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                    <path [attr.d]="dashboardFallbackAreaFill()" fill="rgba(59, 130, 196, .12)"/>
+                    <path [attr.d]="dashboardFallbackAreaPath()" fill="none" stroke="#3b82c4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                    <path [attr.d]="dashboardFallbackCollectedPath()" fill="none" stroke="#22b75b" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>
                     @for (m of dashboardChartMonthly(); track $index) { <text [attr.x]="42 + $index * 103.45" y="286" text-anchor="middle" fill="#8b949c" font-size="11">{{ dashboardMonthName($index).slice(0,3) }}</text> }
                   </svg>
                 }
@@ -1219,7 +1221,11 @@
                 }
               </div>
             </div>
+            </div>
 
+            <div class="dash-separator" aria-hidden="true"></div>
+            <div class="dash-table-card">
+            <div class="dash-card-heading">{{ language() === 'es' ? 'Transacciones por cliente' : 'Transactions by customer' }}</div>
             <!-- Toolbar tipo referencia -->
             <div class="dash-toolbar">
               <div class="dash-toolbar-left">
@@ -1277,6 +1283,8 @@
                 <span class="dash-total-footer-value">{{ formatMoney(dashboardFilteredOutstandingBalance()) }}</span>
               </div>
             </div>
+            </div>
+            <div class="dash-separator" aria-hidden="true"></div>
           </section>
         }
 
@@ -2127,12 +2135,13 @@
     <section class="pdf-viewer-dialog" role="dialog" aria-modal="true" [attr.aria-label]="pdfViewerTitle()" (click)="$event.stopPropagation()">
       <header class="pdf-viewer-header">
         <div class="pdf-viewer-heading">
-          <div class="pdf-viewer-document-icon"><mat-icon fontSet="material-icons-outlined">picture_as_pdf</mat-icon></div>
           <div><span>{{ language() === 'es' ? 'VISTA PREVIA DEL DOCUMENTO' : 'DOCUMENT PREVIEW' }}</span><h2>{{ pdfViewerTitle() }}</h2><p>{{ pdfViewerSubtitle() }}</p></div>
         </div>
         <div class="pdf-viewer-actions">
-          <button type="button" class="pdf-viewer-download" (click)="downloadPdfViewer()"><mat-icon fontSet="material-icons-outlined">download</mat-icon><span>{{ language() === 'es' ? 'Descargar PDF' : 'Download PDF' }}</span></button>
-          <button type="button" class="pdf-viewer-print" (click)="printPdfViewer()"><mat-icon fontSet="material-icons-outlined">print</mat-icon><span>{{ language() === 'es' ? 'Imprimir' : 'Print' }}</span></button>
+          <div class="pdf-viewer-toolgroup">
+            <button type="button" class="pdf-viewer-print" (click)="printPdfViewer()"><mat-icon fontSet="material-icons-outlined">print</mat-icon><span>Print PDF</span></button>
+            <button type="button" class="pdf-viewer-download" (click)="downloadPdfViewer()"><mat-icon fontSet="material-icons-outlined">download</mat-icon><span>Download</span></button>
+          </div>
           <button type="button" class="pdf-viewer-close" (click)="closePdfViewer()" [attr.aria-label]="language() === 'es' ? 'Cerrar' : 'Close'"><mat-icon>close</mat-icon></button>
         </div>
       </header>
@@ -2141,7 +2150,7 @@
         @if (pdfViewerError()) {<div class="pdf-viewer-error"><mat-icon>error_outline</mat-icon><span>{{ pdfViewerError() }}</span><button type="button" (click)="downloadPdfViewer()">{{ language() === 'es' ? 'Descargar archivo' : 'Download file' }}</button></div>}
         @if (!pdfViewerError() && pdfViewerUrl(); as viewerUrl) {<iframe [src]="viewerUrl" (load)="pdfViewerLoaded()" [title]="pdfViewerTitle()"></iframe>}
       </div>
-      <footer class="pdf-viewer-footer"><span><mat-icon>verified_user</mat-icon>{{ language() === 'es' ? 'Vista segura dentro del portal' : 'Secure preview inside the portal' }}</span><small>{{ pdfViewerFileName() }}</small></footer>
+      <footer class="pdf-viewer-footer"><small>{{ pdfViewerFileName() }}</small></footer>
     </section>
   </div>
 }
