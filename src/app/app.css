@@ -946,22 +946,25 @@ table td { vertical-align: middle; }
   font-size: 1.1rem;
 }
 
-.weekly-report-page { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .55rem; padding: .35rem .75rem 1rem; background: #fff; color: #18324a; }
+.weekly-report-page { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .55rem; padding: .35rem .75rem 1rem; border-radius: 0; background: #fff; color: #18324a; }
 .portal-shell.report-view-active .portal-topbar { display: none; }
-.weekly-report-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .35rem .45rem; padding: .35rem .5rem; border: 1px solid #d7e7e1; border-radius: 7px; background: #f8fbfa; }
+.weekly-report-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .35rem .45rem; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .weekly-report-filters label { display: flex; min-width: 108px; flex-direction: column; gap: .1rem; color: #34586b; font-size: .6rem; font-weight: 700; }
 .weekly-report-filters label.weekly-report-filter-wide { min-width: 150px; }
 .weekly-report-filters select { min-height: 27px; border: 1px solid #bfd6d0; border-radius: 4px; padding: .2rem .3rem; background: #fff; color: #17344e; font: inherit; font-size: .68rem; }
 .weekly-report-filters select[multiple] { cursor: pointer; }
-.weekly-report-clear-filters { min-height: 27px; border: 1px solid #0e647d; border-radius: 4px; padding: .2rem .5rem; background: #0e647d; color: #fff; font: inherit; font-size: .68rem; cursor: pointer; }
-.weekly-report-export { display: inline-flex; width: 27px; min-height: 27px; align-items: center; justify-content: center; border: 1px solid #2f8b62; border-radius: 4px; padding: .2rem; background: #eaf7ef; color: #17633f; cursor: pointer; }
-.weekly-report-export mat-icon { width: 16px; height: 16px; font-size: 16px; }
+.weekly-report-clear-filters,
+.weekly-report-export { display: inline-flex; width: 29px; height: 29px; align-items: center; justify-content: center; border: 0; border-radius: 2px; padding: 0; background: transparent; color: #087783; cursor: pointer; transition: color .15s ease, background-color .15s ease; }
+.weekly-report-clear-filters:hover,
+.weekly-report-export:hover { background: #e5f2f0; color: #05616e; }
+.weekly-report-clear-filters mat-icon,
+.weekly-report-export mat-icon { width: 19px; height: 19px; font-size: 19px; }
 .weekly-report-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .weekly-report-header h1 { margin: .2rem 0 .25rem; color: #123b57; font: 600 1.45rem Georgia, serif; }
 .weekly-report-header p { margin: 0; color: #6b7f8a; font-size: .78rem; }
 .weekly-report-header > mat-icon { width: 2.3rem; height: 2.3rem; color: #0e7079; font-size: 2.3rem; }
 .weekly-report-kicker { color: #0e7079; font-size: .65rem; font-weight: 800; letter-spacing: .12em; }
-.weekly-report-table-wrap { min-width: 0; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid #d7e7e1; border-radius: 10px; background: #fff; }
+.weekly-report-table-wrap { min-width: 0; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid #d7e7e1; border-radius: 0; background: #fff; }
 .weekly-report-table { width: 100%; min-width: 850px; border-collapse: collapse; font-size: .76rem; }
 .weekly-report-table th, .weekly-report-table td { padding: .42rem .58rem; border-bottom: 1px solid #edf2f0; text-align: right; white-space: nowrap; }
 .weekly-report-table th:first-child, .weekly-report-table td:first-child { position: sticky; left: 0; z-index: 2; min-width: 190px; text-align: left; }
@@ -4421,4 +4424,19 @@ table td { vertical-align: middle; }
 }
 .portal-shell .portal-content.dashboard-active .dash-separator {
   background: #eee2cf !important;
+}
+
+/* Reporte: contenedor y tabla con esquinas rectas, estilo ERP. */
+.portal-shell .portal-content .weekly-report-filters,
+.portal-shell .portal-content .weekly-report-table-wrap {
+  border-radius: 0 !important;
+  clip-path: inset(0);
+}
+.portal-shell .portal-content .weekly-report-table,
+.portal-shell .portal-content .weekly-report-table thead,
+.portal-shell .portal-content .weekly-report-table tbody,
+.portal-shell .portal-content .weekly-report-table tfoot,
+.portal-shell .portal-content .weekly-report-table th,
+.portal-shell .portal-content .weekly-report-table td {
+  border-radius: 0 !important;
 }
