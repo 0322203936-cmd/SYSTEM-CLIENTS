@@ -1166,6 +1166,19 @@
                     @if (reportFilteredClientRows().length) {<tfoot><tr><th>{{ language() === 'es' ? 'Total general' : 'Grand total' }}</th>@for (week of reportDisplayWeeks(); track week.key) {<th [class.weekly-report-week-open]="!isReportWeekClosed(week.key)">{{ formatMoney(reportWeekTotals()[week.key] || 0) }}</th>}<th>{{ formatMoney(reportGrandTotal()) }}</th></tr></tfoot>}
                   </table>
                 </div>
+                @if (reportYearComparison().length) {
+                  <section class="weekly-report-comparison" [attr.aria-label]="language() === 'es' ? 'Comparación anual por semana' : 'Annual comparison by week'">
+                    <table>
+                      <caption>{{ language() === 'es' ? 'Comparativo anual' : 'Annual comparison' }}</caption>
+                      <thead><tr><th>{{ language() === 'es' ? 'Semana' : 'Week' }}</th>@for (item of reportYearComparison(); track item.week) {<th>{{ item.week }}</th>}</tr></thead>
+                      <tbody>
+                        <tr><th>{{ language() === 'es' ? 'Total 2026' : 'Total 2026' }}</th>@for (item of reportYearComparison(); track item.week) {<td>{{ formatMoney(item.total2026) }}</td>}</tr>
+                        <tr><th>{{ language() === 'es' ? 'Total 2025' : 'Total 2025' }}</th>@for (item of reportYearComparison(); track item.week) {<td>{{ formatMoney(item.total2025) }}</td>}</tr>
+                        <tr class="weekly-report-comparison-difference"><th>{{ language() === 'es' ? 'Diferencia' : 'Difference' }}</th>@for (item of reportYearComparison(); track item.week) {<td>{{ formatMoney(item.total2026 - item.total2025) }}</td>}</tr>
+                      </tbody>
+                    </table>
+                  </section>
+                }
               </section>
             } @else {
               <div class="task-center-placeholder">

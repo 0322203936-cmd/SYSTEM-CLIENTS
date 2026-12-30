@@ -1872,6 +1872,33 @@ export class App implements AfterViewChecked, AfterViewInit, OnDestroy {
     return totals;
   });
   reportGrandTotal = computed(() => this.reportFilteredClientRows().reduce((sum, row) => sum + row.total, 0));
+  reportYearComparisonWeeks = computed(() => {
+    const weekNumbers = new Set(this.reportDisplayWeeks()
+      .map(week => String(week.key).match(/^\d{2}(\d{2})$/)?.[1])
+      .filter((week): week is string => !!week));
+    return [...weekNumbers].sort((a, b) => Number(a) - Number(b));
+  });
+  reportYearComparison = computed(() => {
+    const agents = new Set(this.reportAgentFilter().filter(Boolean));
+    const customers = new Set(this.reportCustomerFilter().filter(Boolean));
+    const allowedWeeks = new Set(this.reportYearComparisonWeeks());
+    const totals = new Map<string, { week: string; total2025: number; total2026: number }>();
+    for (const row of this.reportClientRows()) {
+      const agent = row.agent || this.reportAssignedAgentForClient(row.client) || (this.language() === 'es' ? 'Sin agente' : 'Unassigned');
+      if (this.reportCompanyFilter() !== 'all' && row.company !== this.reportCompanyFilter()) continue;
+      if (agents.size && !agents.has(agent)) continue;
+      if (customers.size && !customers.has(row.client)) continue;
+      for (const [key, value] of Object.entries(row.amounts)) {
+        const match = String(key).match(/^(25|26)(\d{2})$/);
+        if (!match || !allowedWeeks.has(match[2])) continue;
+        const item = totals.get(match[2]) || { week: match[2], total2025: 0, total2026: 0 };
+        if (match[1] === '25') item.total2025 = Number((item.total2025 + Number(value || 0)).toFixed(2));
+        else item.total2026 = Number((item.total2026 + Number(value || 0)).toFixed(2));
+        totals.set(match[2], item);
+      }
+    }
+    return [...totals.values()].sort((a, b) => Number(a.week) - Number(b.week));
+  });
   reportAgentGroups = computed<ReportAgentGroup[]>(() => {
     const groups = new Map<string, ReportAgentGroup>();
     for (const row of this.reportFilteredClientRows()) {
