@@ -1017,8 +1017,21 @@ async function handleDirectApi(request, env) {
 
   if (path === '/api/report/history' && request.method === 'GET') {
     if (!reportAccess(user)) return json({ message: 'No tienes permiso para ver Report.' }, 403);
-    const row = await recordByKey(sql, 'reportHistory', '2026-weeks-1-41');
-    const record = row?.record || { year: 2026, weeks: [], rows: [] };
+    const historyKeys = ['2025-weeks-1-52', '2026-weeks-1-41'];
+    const historyRecords = (await Promise.all(historyKeys.map(key => recordByKey(sql, 'reportHistory', key))))
+      .map(row => row?.record)
+      .filter(record => record && typeof record === 'object');
+    const weekMap = new Map();
+    for (const history of historyRecords) {
+      for (const week of Array.isArray(history.weeks) ? history.weeks : []) {
+        if (week?.key) weekMap.set(String(week.key), week);
+      }
+    }
+    const record = {
+      year: 2026,
+      weeks: [...weekMap.values()].sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))),
+      rows: historyRecords.flatMap(history => Array.isArray(history.rows) ? history.rows : []),
+    };
     if (user.role === 'admin' || !Array.isArray(user.assignedClients) || !user.assignedClients.length) return json(record);
     const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const assigned = user.assignedClients.map(normalize);
