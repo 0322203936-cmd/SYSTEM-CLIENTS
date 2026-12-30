@@ -966,7 +966,7 @@ table td { vertical-align: middle; }
 .weekly-report-kicker { color: #0e7079; font-size: .65rem; font-weight: 800; letter-spacing: .12em; }
 .weekly-report-table-wrap { min-width: 0; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid #d7e7e1; border-radius: 0; background: #fff; }
 .weekly-report-table { width: 100%; min-width: 850px; border-collapse: collapse; font-family: inherit; font-size: .76rem; line-height: 1.35; }
-.weekly-report-table th, .weekly-report-table td { padding: .42rem .58rem; border-bottom: 1px solid #edf2f0; text-align: right; white-space: nowrap; }
+.weekly-report-table th, .weekly-report-table td { padding: .42rem .58rem; border-bottom: 1px solid #edf2f0; text-align: right; white-space: nowrap; letter-spacing: normal; }
 .weekly-report-table th:first-child, .weekly-report-table td:first-child { position: sticky; left: 0; z-index: 2; min-width: 190px; text-align: left; }
 .weekly-report-table th:last-child:not(.weekly-report-label-fill), .weekly-report-table td:last-child { position: sticky; right: 0; z-index: 2; min-width: 125px; box-shadow: -5px 0 8px rgba(17, 66, 79, .08); }
 .weekly-report-table thead th { position: sticky; top: 0; z-index: 3; background: #0e647d; color: #fff; font-weight: 700; }
