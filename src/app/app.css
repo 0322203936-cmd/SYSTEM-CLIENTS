@@ -946,7 +946,7 @@ table td { vertical-align: middle; }
   font-size: 1.1rem;
 }
 
-.weekly-report-page { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .55rem; padding: .35rem .75rem 1rem; border-radius: 0; background: #fff; color: #18324a; }
+.weekly-report-page { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .55rem; padding: .35rem .75rem 1rem; border-radius: 0; background: #fff; color: #18324a; font-family: Inter, "Segoe UI", Arial, sans-serif; font-size-adjust: from-font; }
 .portal-shell.report-view-active .portal-topbar { display: none; }
 .weekly-report-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .35rem .45rem; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .weekly-report-filters label { display: flex; min-width: 108px; flex-direction: column; gap: .1rem; color: #34586b; font-size: .6rem; font-weight: 700; }
@@ -960,12 +960,12 @@ table td { vertical-align: middle; }
 .weekly-report-clear-filters mat-icon,
 .weekly-report-export mat-icon { width: 19px; height: 19px; font-size: 19px; }
 .weekly-report-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-.weekly-report-header h1 { margin: .2rem 0 .25rem; color: #123b57; font: 600 1.45rem Georgia, serif; }
+.weekly-report-header h1 { margin: .2rem 0 .25rem; color: #123b57; font: 600 1.45rem Inter, "Segoe UI", Arial, sans-serif; }
 .weekly-report-header p { margin: 0; color: #6b7f8a; font-size: .78rem; }
 .weekly-report-header > mat-icon { width: 2.3rem; height: 2.3rem; color: #0e7079; font-size: 2.3rem; }
 .weekly-report-kicker { color: #0e7079; font-size: .65rem; font-weight: 800; letter-spacing: .12em; }
 .weekly-report-table-wrap { min-width: 0; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid #d7e7e1; border-radius: 0; background: #fff; }
-.weekly-report-table { width: 100%; min-width: 850px; border-collapse: collapse; font-size: .76rem; }
+.weekly-report-table { width: 100%; min-width: 850px; border-collapse: collapse; font-family: inherit; font-size: .76rem; line-height: 1.35; }
 .weekly-report-table th, .weekly-report-table td { padding: .42rem .58rem; border-bottom: 1px solid #edf2f0; text-align: right; white-space: nowrap; }
 .weekly-report-table th:first-child, .weekly-report-table td:first-child { position: sticky; left: 0; z-index: 2; min-width: 190px; text-align: left; }
 .weekly-report-table th:last-child:not(.weekly-report-label-fill), .weekly-report-table td:last-child { position: sticky; right: 0; z-index: 2; min-width: 125px; box-shadow: -5px 0 8px rgba(17, 66, 79, .08); }
