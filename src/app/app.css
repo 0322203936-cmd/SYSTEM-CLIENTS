@@ -988,8 +988,23 @@ table td { vertical-align: middle; }
 .weekly-report-table tbody tr:nth-child(even) td:last-child { background: #f8fbfa; }
 .weekly-report-table .weekly-report-company-row th { padding: .7rem .72rem; background: #0e647d; color: #fff; font-size: .78rem; letter-spacing: .05em; text-align: left; text-transform: uppercase; }
 .weekly-report-table .weekly-report-agent-row th { padding: .55rem .72rem; background: #dceeea; color: #0e647d; font-size: .72rem; letter-spacing: .04em; text-align: left; text-transform: uppercase; }
-.weekly-report-table .weekly-report-company-row th, .weekly-report-table .weekly-report-agent-row th { position: sticky; left: 0; z-index: 2; }
-.weekly-report-table .weekly-report-company-row th:first-child, .weekly-report-table .weekly-report-agent-row th:first-child { width: 260px; min-width: 260px; max-width: 260px; overflow: visible; z-index: 2; }
+.weekly-report-table .weekly-report-company-row th:first-child,
+.weekly-report-table .weekly-report-agent-row th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  width: 260px;
+  min-width: 260px;
+  max-width: 260px;
+  overflow: visible;
+  box-shadow: 5px 0 8px rgba(17, 66, 79, .08);
+}
+.weekly-report-table .weekly-report-company-row th.weekly-report-label-fill,
+.weekly-report-table .weekly-report-agent-row th.weekly-report-label-fill {
+  position: static;
+  left: auto;
+  z-index: auto;
+}
 .weekly-report-table .weekly-report-subtotal th { border-top: 1px solid #bddbd3; background: #f0f8f5; color: #123b57; font-weight: 800; }
 .weekly-report-table .weekly-report-company-total th { border-top: 2px solid #ffb84c; background: #faf2e5; color: #123b57; font-weight: 800; }
 .weekly-report-table .weekly-report-total { color: #123b57; font-weight: 800; }
